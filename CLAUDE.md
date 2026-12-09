@@ -1,0 +1,35 @@
+# Afterlight: project notes for Claude
+
+Don't ask what this project is; work from this file.
+
+## Links
+- Play: https://tonyispht.github.io/overgrown/
+- Repo: https://github.com/tonyispht/overgrown (branch main; GitHub Pages serves index.html from the root)
+- When delivering or updating the game, give the user both links.
+
+## What it is
+First-person explorable post-apocalyptic overgrown city, three.js. Story: an AI destroyed almost everyone and itself, and hundreds of years later the grid comes back on (street and building lights). Seeded procedural district of tall towers you can walk into and climb. Ivy, vines, tall grass that parts as you move, birds, thick fog, wet reflective streets (no rain). A sphere bot wanders the city searching, stopping to play its animations. Wrecked cars and a few motorcycles. Four graphics levels; Ultra adds fog light scattering, sun rays, contact shading, thicker grass. Touch controls (left thumb moves, right thumb looks) plus keyboard and mouse.
+
+The game starts in Deep night so the lights coming on look good. A button cycles Gloaming, Pale morning and Deep night.
+
+## Layout
+- `index.html`: the BUILT single-file game (about 6.5 MB). Never edit by hand; rebuild and commit it with source changes.
+- `page.html`: HTML/CSS shell. `build.mjs` bundles everything into index.html with esbuild.
+- `src/`: main.js (renderer, moods, intro story, power-on, game loop, HUD), shared.js (uniforms U, SUN, fog, noise/power GLSL), lights.js (street lamps, skyline, cranes), towers.js, lots.js (seeded layout), ground.js, greens.js and flora.js (ivy, grass), life.js (birds, air), robot.js, wrecks.js (cars, bikes), materials.js, post.js and ultra.js (post effects), audio.js, worker.js
+- `vendor/building-generator/`: the user's Building Generator, copied in. `assets/`: models and credits.
+- `test/walk-test.mjs`: a robot walks into and climbs every tower (`npm test`).
+
+## Key details
+- Moods: the `MOODS` array in src/main.js (fog, sky, sun, exposure, lamp strength...). Default comes from localStorage key `afterlight-mood-v2`, default 2 (Deep night). `applyMood()` applies it.
+- Power-on: `U.power` uniform and `powerAt` in main.js; lights spread outward from the player's origin.
+- Intro text lives in main.js. Seed defaults to 2371 and is stored in localStorage.
+
+## Workflow (saves tokens)
+1. add_repo tonyispht/overgrown with push access, then `git clone --depth 1` into /home/claude/overgrown. Don't pre-check or explore the whole repo.
+2. grep src/ for what the user mentions; don't read whole files.
+3. `npm install`, edit src/, `npm run build`, `npm test`.
+4. Commit src plus index.html and push to main.
+5. Finish with both links and a one-or-two-sentence summary. No long recaps.
+
+## Licenses (keep in README and assets/CREDITS.md)
+Robot is CC BY-NC-SA, cars CC BY-NC, motorcycle CC BY. three.js and fflate are MIT.
