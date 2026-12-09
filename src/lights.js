@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../vendor/building-generator/src/core/rng.js';
 import { PITCH, BLOCK, BLOCKS, EDGE } from './lots.js';
+import { FOREST_HALF, roadX } from './forestmap.js';
 import { U, POWER_GLSL, powerUniforms, fogUniforms, NOISE_GLSL } from './shared.js';
 import { SIZE } from './ground.js';
 
@@ -162,6 +163,7 @@ export function makeSkyline(root, world) {
   for (let i = 0; i < 520 && list.length < 170; i++) {
     const a = rng() * 6.283, r = rng.range(EDGE + 25, 330), x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.max(Math.abs(x), Math.abs(z)) < EDGE + 22) continue;
+    if (z > EDGE && Math.abs(x - roadX(z)) < FOREST_HALF + 50) continue; // none over the forest road
     list.push({ x, z, w: rng.range(12, 26), d: rng.range(12, 26), h: rng.range(18, 60) * (rng() < 0.12 ? 1.7 : 1), seed: rng() * 90 });
   }
   const geometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);

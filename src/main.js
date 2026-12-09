@@ -11,6 +11,8 @@ import { makeAudio } from './audio.js';
 import { makeRobot, surroundings } from './robot.js';
 import { makeWrecks } from './wrecks.js';
 import { makeProps } from './props.js';
+import { makeForestRoad } from './forest.js';
+import { ROAD_Z1, FOREST_HALF, roadX } from './forestmap.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
@@ -118,6 +120,7 @@ function applyMood() {
   U.night.value = m.night;
   wrecks.gleam(m.gleam);
   world?.props?.gleam(m.gleam);
+  world?.forest?.gleam(m.gleam);
   gleamCameras(m.gleam);
   post.ultra.haze.value = m.haze;
   post.ultra.sun.colour.copy(m.sunColor);
@@ -143,7 +146,7 @@ function build(seed) {
     jobs.clear();
     scene.remove(world.root);
     world.hq?.dispose();
-    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'skyline', 'birds', 'air']) world[k].dispose();
+    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'forest', 'skyline', 'birds', 'air']) world[k].dispose();
     world.mask.texture.dispose();
     world.ground.mesh.geometry.dispose();
     world.ground.mesh.material.dispose();
@@ -154,6 +157,7 @@ function build(seed) {
   const mask = makeMask(seed, lots);
   const lamps = makeLamps(root, seed, dot);
   const props = makeProps(root, seed, lamps.lamps, skyEnv, dot);
+  const forest = makeForestRoad(root, seed, skyEnv);
   const ground = makeGround(mask);
   root.add(ground.mesh);
   const scatter = makeScatter(root, mask, seed, lots, leaves, wrecks);
@@ -169,12 +173,12 @@ function build(seed) {
   const hqEntry = hqLot ? towers.entries.find((e) => e.lot === hqLot) : null;
   // upright things you bump into, filed by 8 m cell
   const cells = new Map();
-  for (const c of [...scatter.colliders, ...lamps.colliders, ...props.colliders]) {
+  for (const c of [...scatter.colliders, ...lamps.colliders, ...props.colliders, ...forest.colliders]) {
     const key = `${Math.floor(c.x / 8)}:${Math.floor(c.z / 8)}`;
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(c);
   }
-  world = { seed, root, lots, mask, lamps, props, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, ready: false };
+  world = { seed, root, lots, mask, lamps, props, forest, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
   climber.reset();
@@ -198,8 +202,15 @@ function bump(p) {
   }
   const rx = p.x - robot.pos.x, rz = p.z - robot.pos.z, rd = Math.hypot(rx, rz);
   if (p.y < 1.4 && rd < 0.95 && rd > 1e-4) { p.x += (rx / rd) * (0.95 - rd); p.z += (rz / rd) * (0.95 - rd); }
-  p.x = THREE.MathUtils.clamp(p.x, -EDGE, EDGE);
-  p.z = THREE.MathUtils.clamp(p.z, -EDGE, EDGE);
+  // the district's walls, except where the road leaves it: south along the road you can walk out into the forest
+  if (p.z > EDGE) {
+    const cx = roadX(p.z);
+    if (Math.abs(p.x - cx) > FOREST_HALF || p.x < -EDGE || p.x > EDGE + FOREST_HALF) p.z = Math.min(p.z, EDGE);
+    else { p.x = THREE.MathUtils.clamp(p.x, cx - FOREST_HALF, cx + FOREST_HALF); p.z = Math.min(p.z, ROAD_Z1); }
+  } else {
+    p.x = THREE.MathUtils.clamp(p.x, -EDGE, EDGE);
+    p.z = Math.max(p.z, -EDGE);
+  }
 }
 
 // ---- graphics quality ----
@@ -432,6 +443,7 @@ canvas.addEventListener('pointerup', lift);
 canvas.addEventListener('pointercancel', lift);
 
 // ---- loop ----
+const robotTarget = new THREE.Vector3();
 let last = performance.now(), slow = 1, walked = 0, bob = 0, bobAmp = 0, climbBob = 0, eye = EYE, indoors = null, lampNear = 99;
 let frames = 0, frameTime = 0;
 
@@ -457,7 +469,7 @@ function everySoOften() {
     const floor = Math.max(1, Math.min(c.floors.count, Math.floor((f.y - c.floors.foundation + 0.4) / c.floors.height) + 1));
     found.add(indoors.lot.key);
     $('title').textContent = `Floor ${floor} of ${c.floors.count}`;
-  } else $('title').textContent = Math.max(Math.abs(f.x), Math.abs(f.z)) > EDGE - 3 ? 'The jungle bars the way' : 'The Overgrown District';
+  } else $('title').textContent = Math.max(Math.abs(f.x), Math.abs(f.z)) > EDGE - 3 && !(f.z > 0 && Math.abs(f.x - roadX(f.z)) < FOREST_HALF - 3) ? 'The jungle bars the way' : 'The Overgrown District';
   $('sub').textContent = `City ${world.seed}${found.size ? ` · ${found.size} of ${world.towers.entries.length} towers entered` : ''}`;
 }
 
@@ -655,7 +667,8 @@ function frame(now) {
   trail.update(dt, f, mx, mz);
   robot.watch(world.cameras.list.some((c) => c.seen > 0), phase === 'play');
   if (phase === 'play') prison.tick(clock); // the doctor keeps walking whether or not a monitor is drawn this frame
-  robot.update(menu.hidden ? dt : 0, U.player.value, camera, MOODS[mood].gleam);
+  robotTarget.set(THREE.MathUtils.clamp(U.player.value.x, -EDGE + 1, EDGE - 1), U.player.value.y, THREE.MathUtils.clamp(U.player.value.z, -EDGE + 1, EDGE - 1)); // the bot keeps to the city
+  robot.update(menu.hidden ? dt : 0, robotTarget, camera, MOODS[mood].gleam);
   world.birds.update(dt, clock, U.player.value, () => phase === 'play' && audio.flush());
   world.air.update(dt, clock, U.player.value, Boolean(indoors), mistColour.copy(MOODS[mood].fog).multiplyScalar(1.5));
   world.skyline.update(clock);
@@ -685,7 +698,7 @@ build(Number(fromLink?.[1] || store.get('afterlight-seed')) || 2371);
 requestAnimationFrame(frame);
 
 window.__game = {
-  get world() { return world; }, player, renderer, U, robot, feeds, prison, imprison, sleep, get jail() { return jail; }, get camera() { return camera; },
+  get world() { return world; }, roadX, player, renderer, U, robot, feeds, prison, imprison, sleep, get jail() { return jail; }, get camera() { return camera; },
   bikes() { return world.root.children.filter((o) => o.material === wrecks.bike.material).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
   cars() { return world.root.children.filter((o) => o.geometry === wrecks.near || o.geometry === wrecks.far).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
   look(y, p) { yaw = y; pitch = p; },

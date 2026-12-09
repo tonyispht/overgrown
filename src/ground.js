@@ -1,6 +1,7 @@
 // Wet streets: a painted map of grass and puddles, lamp light, ripples and a real mirror pass.
 import * as THREE from 'three';
-import { PITCH, BLOCK } from './lots.js';
+import { PITCH, BLOCK, EDGE } from './lots.js';
+import { forestGrass } from './forestmap.js';
 import { U, NOISE_GLSL, POWER_GLSL, powerUniforms, fogUniforms } from './shared.js';
 
 export const SIZE = 256, RES = 640;
@@ -51,6 +52,7 @@ export function makeMask(world, lots) {
   texture.needsUpdate = true;
   const at = (x, z, c) => {
     const i = Math.floor((x + SIZE / 2) / cell), j = Math.floor((z + SIZE / 2) / cell);
+    if (z > EDGE - 6 && c === 0) return forestGrass(x, z); // south of the city: the forest
     return i < 0 || j < 0 || i >= RES || j >= RES ? 0 : data[(j * RES + i) * 4 + c] / 255;
   };
   return { texture, grass: (x, z) => at(x, z, 0), puddle: (x, z) => at(x, z, 1) };
@@ -84,13 +86,14 @@ export function makeGround(mask) {
       #include <fog_pars_fragment>
       ${NOISE_GLSL}
       ${POWER_GLSL}
-      const float P = ${PITCH.toFixed(1)}, B = ${BLOCK.toFixed(1)};
+      const float P = ${PITCH.toFixed(1)}, B = ${BLOCK.toFixed(1)}, EDGE = ${EDGE.toFixed(1)};
       void main(){
         vec2 w = vWorld.xz;
         vec4 m = texture2D(mask, w / ${SIZE.toFixed(1)} + 0.5);
         vec2 q = mod(w + P * 0.5, P) - P * 0.5, a = abs(q);
         float side = max(a.x, a.y);
-        bool street = side > B * 0.5 + 2.5;
+        float forest = smoothstep(EDGE - 6.0, EDGE + 18.0, w.y);
+        bool street = side > B * 0.5 + 2.5 && forest < 0.5;
         float grit = noise2(w * 9.0), blotch = noise2(w * 0.9);
         // cracked asphalt and heaved pavement slabs
         float crack = 1.0 - smoothstep(0.0, 0.016, abs(noise2(w * 0.8 + noise2(w * 2.3) * 0.6) - 0.5));
@@ -108,6 +111,7 @@ export function makeGround(mask) {
         c *= 1.0 - crack * 0.55;
         // soil, moss and leaf litter where things grow
         float green = smoothstep(0.02, 0.45, m.r + (grit - 0.5) * 0.25 + crack * 0.4 + smoothstep(0.62, 0.85, m.b) * 0.3);
+        green = max(green, forest * smoothstep(0.1, 0.5, 0.78 + (blotch - 0.5) * 0.6)); // forest floor: moss and leaf mould, with bare earth in patches
         c = mix(c, mix(vec3(0.018, 0.022, 0.01), vec3(0.04, 0.075, 0.016), m.b) * (0.5 + grit), green);
         c = mix(c, vec3(0.12, 0.07, 0.02), step(0.84, noise2(w * 6.0 + 31.0)) * step(0.55, noise2(w * 0.5)) * 0.8);
 
