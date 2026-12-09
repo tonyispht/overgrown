@@ -13,7 +13,8 @@ import { makeWrecks } from './wrecks.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
-import { IvyGrid, Climber } from './climb.js';
+import { Climber } from './climb.js';
+import { Cameras, gleamCameras } from './cameras.js';
 
 installFog();
 const $ = (id) => document.getElementById(id);
@@ -83,7 +84,8 @@ let mood = savedMood === null || savedMood === undefined || savedMood === '' ? 2
 // ---- shared scenery that survives a new city ----
 const atlas = leafAtlas(), dot = softDot(), leaves = leafMaterial(atlas);
 const jobs = new Jobs(), post = makePost(renderer), mirror = makeMirror(), audio = makeAudio(), trail = makeTrail();
-const wrecks = makeWrecks(surroundings(renderer));
+const skyEnv = surroundings(renderer);
+const wrecks = makeWrecks(skyEnv);
 let ripples = 0;
 const robot = makeRobot(scene, renderer, dot, {
   sound: (kind, at) => phase === 'play' && audio.robot(kind, camera.position.distanceTo(at)),
@@ -104,6 +106,7 @@ function applyMood() {
   U.sky.value.copy(m.fog).lerp(m.top, 0.25);
   U.night.value = m.night;
   wrecks.gleam(m.gleam);
+  gleamCameras(m.gleam);
   post.ultra.haze.value = m.haze;
   post.ultra.sun.colour.copy(m.sunColor);
   post.ultra.sun.strength = m.rays;
@@ -127,7 +130,7 @@ function build(seed) {
   if (world) {
     jobs.clear();
     scene.remove(world.root);
-    for (const k of ['towers', 'grass', 'scatter', 'lamps', 'skyline', 'birds', 'air']) world[k].dispose();
+    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'skyline', 'birds', 'air']) world[k].dispose();
     world.mask.texture.dispose();
     world.ground.mesh.geometry.dispose();
     world.ground.mesh.material.dispose();
@@ -145,6 +148,7 @@ function build(seed) {
   const birds = makeBirds(root, seed);
   const air = makeAir(root, dot, (d) => audio.drip(d), ground.uniforms.ripples.value);
   const towers = new Towers(root, lots, jobs, leaves);
+  const cameras = new Cameras(root, lots.filter((l) => l.cam).map((l) => l.cam), skyEnv);
   // upright things you bump into, filed by 8 m cell
   const cells = new Map();
   for (const c of [...scatter.colliders, ...lamps.colliders]) {
@@ -152,7 +156,7 @@ function build(seed) {
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(c);
   }
-  world = { seed, root, lots, mask, lamps, ground, scatter, grass, skyline, birds, air, towers, cells, ready: false };
+  world = { seed, root, lots, mask, lamps, ground, scatter, grass, skyline, birds, air, towers, cameras, cells, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
   climber.reset();
@@ -493,6 +497,7 @@ function frame(now) {
   if (phase !== 'play') camera.position.set(PITCH / 2 + Math.sin(clock * 0.05) * 0.6, 2.4 + Math.sin(clock * 0.09) * 0.4, 22 - (clock % 90) * 0.12), camera.rotation.set(0.2 + Math.sin(clock * 0.07) * 0.05, Math.sin(clock * 0.045) * 0.16, 0);
   U.player.value.copy(f);
   if (phase !== 'play') U.player.value.set(camera.position.x, 0, camera.position.z);
+  world.cameras.update(dt, clock, f.x, f.y, f.z, playing && !indoors);
   sky.position.copy(camera.position);
   scene.fog.near = (clock * 0.85) % 4000;
 

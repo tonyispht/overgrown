@@ -68,5 +68,34 @@ export function makeLots(world) {
       lush: rng.range(0.55, 1.1),
     });
   }
+  placeCameras(lots);
   return lots;
+}
+
+/**
+ * Security cameras on 3 tower corners, each looking over a street intersection near the start. A camera sits on one
+ * face of an undamaged rectangular tower, a little way in from the corner, above the shopfronts.
+ * lot.cam = { x, y, z (world), nx, nz (wall normal), ix, iz (intersection), lx, lz (tower-local, to keep the ivy clear) }
+ */
+function placeCameras(lots) {
+  const crossings = [[PITCH / 2, PITCH / 2], [PITCH / 2, -PITCH / 2], [-PITCH / 2, PITCH / 2], [-PITCH / 2, -PITCH / 2]]; // nearest the start first
+  let placed = 0;
+  for (const [ix, iz] of crossings) {
+    if (placed >= 3) break;
+    let best = null;
+    for (const lot of lots) {
+      if (lot.park || lot.cam || lot.config.footprint.shape !== 'rect' || lot.config.details.damage) continue;
+      const sx = Math.sign(ix - lot.x) || 1, sz = Math.sign(iz - lot.z) || 1;
+      const cx = lot.x + sx * lot.w / 2, cz = lot.z + sz * lot.d / 2;
+      const gap = Math.hypot(ix - cx, iz - cz);
+      if (gap < 30 && (!best || gap < best.gap)) best = { lot, sx, sz, cx, cz, gap };
+    }
+    if (!best) continue;
+    const { lot, sx, sz, cx, cz } = best;
+    const y = lot.config.floors.foundation + lot.config.floors.height * 1.7;
+    const onX = lot.seed % 2 === 0; // which face of the corner
+    const x = onX ? cx : cx - sx * 0.7, z = onX ? cz - sz * 0.7 : cz;
+    lot.cam = { x, y, z, nx: onX ? sx : 0, nz: onX ? 0 : sz, ix, iz, lx: (x - lot.x) * lot.turn, lz: (z - lot.z) * lot.turn };
+    placed++;
+  }
 }

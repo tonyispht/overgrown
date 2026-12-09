@@ -5,7 +5,7 @@ import { generateShell, disposeBuilding } from '../vendor/building-generator/src
 import { texturePixels, TILE_METRES } from '../vendor/building-generator/src/core/textures.js';
 import { growFlora } from './flora.js';
 
-function shellOf(config, seed, lush) {
+function shellOf(config, seed, lush, cam) {
   const b = generateShell(config);
   let verts = 0, count = 0;
   for (const m of b.group.children) { verts += m.geometry.attributes.position.count; count += m.geometry.index.count; }
@@ -23,7 +23,7 @@ function shellOf(config, seed, lush) {
     for (const x of g.index.array) index[i++] = x + v;
     v += n;
   }
-  const flora = growFlora(b.plan, seed, lush);
+  const flora = growFlora(b.plan, seed, lush, cam);
   disposeBuilding(b);
   return { pos, nor, col, glow, index, flora };
 }
@@ -34,7 +34,7 @@ export function run(kind, lot) {
     for (const name of Object.keys(TILE_METRES)) out[name] = texturePixels(name).slice();
     return out;
   }
-  if (kind === 'shell') return shellOf(lot.config, lot.seed, lot.lush);
+  if (kind === 'shell') return shellOf(lot.config, lot.seed, lot.lush, lot.cam);
   const { meshes, collision } = buildFull(lot.config);
   return { meshes, collision, grid: gridData(collision) };
 }

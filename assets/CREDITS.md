@@ -29,3 +29,12 @@ https://sketchfab.com/3d-models/motorcycle-d2491be97414453ea6c1f2e13b6db4a5
 License: [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/): credit the author.
 
 Changes: rescaled and simplified (`prepare-bike.mjs`), textures compressed.
+
+# security-camera.glb
+
+"Security Camera" by [Bryan](https://sketchfab.com/BryanSanchinolo), from
+https://sketchfab.com/3d-models/security-camera-7da2489681d749fda57ffdf1db9f0419
+
+License: [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/): credit the author.
+
+Changes: repacked as one GLB, lens picture dropped (the game gives the lens its own glass material), mounted and animated in code.
