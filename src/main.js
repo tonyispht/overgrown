@@ -15,6 +15,11 @@ import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
 import { Climber } from './climb.js';
 import { Cameras, gleamCameras } from './cameras.js';
+import { Feeds } from './feeds.js';
+import { makeSecureRoom } from './secureRoom.js';
+import { HQ } from './hq.js';
+import { makeHQUI } from './hqui.js';
+import { Solids } from './solids.js';
 
 installFog();
 const $ = (id) => document.getElementById(id);
@@ -86,6 +91,9 @@ const atlas = leafAtlas(), dot = softDot(), leaves = leafMaterial(atlas);
 const jobs = new Jobs(), post = makePost(renderer), mirror = makeMirror(), audio = makeAudio(), trail = makeTrail();
 const skyEnv = surroundings(renderer);
 const wrecks = makeWrecks(skyEnv);
+const feeds = new Feeds(makeSecureRoom()); // live camera pictures for the command centre's monitors
+let modal = false; // the pin pad or a note is up
+const hqui = makeHQUI({ hq: () => world && world.hq, setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } } });
 let ripples = 0;
 const robot = makeRobot(scene, renderer, dot, {
   sound: (kind, at) => phase === 'play' && audio.robot(kind, camera.position.distanceTo(at)),
@@ -130,6 +138,7 @@ function build(seed) {
   if (world) {
     jobs.clear();
     scene.remove(world.root);
+    world.hq?.dispose();
     for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'skyline', 'birds', 'air']) world[k].dispose();
     world.mask.texture.dispose();
     world.ground.mesh.geometry.dispose();
@@ -149,6 +158,10 @@ function build(seed) {
   const air = makeAir(root, dot, (d) => audio.drip(d), ground.uniforms.ripples.value);
   const towers = new Towers(root, lots, jobs, leaves);
   const cameras = new Cameras(root, lots.filter((l) => l.cam).map((l) => l.cam), skyEnv);
+  const solids = new Solids();
+  const hqLot = lots.find((l) => l.hq);
+  const hq = hqLot ? new HQ({ root, lot: hqLot, feeds, solids, lamps: lamps.lamps, environment: skyEnv, seed }) : null;
+  const hqEntry = hqLot ? towers.entries.find((e) => e.lot === hqLot) : null;
   // upright things you bump into, filed by 8 m cell
   const cells = new Map();
   for (const c of [...scatter.colliders, ...lamps.colliders]) {
@@ -156,7 +169,7 @@ function build(seed) {
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(c);
   }
-  world = { seed, root, lots, mask, lamps, ground, scatter, grass, skyline, birds, air, towers, cameras, cells, ready: false };
+  world = { seed, root, lots, mask, lamps, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
   climber.reset();
@@ -328,6 +341,7 @@ const WALK = 3, RUN = 6.5, DEAD = 0.1, BRISK = 0.72;
 const pace = (push) => (push <= DEAD ? 0 : push < BRISK ? WALK * (push - DEAD) / (BRISK - DEAD) : WALK + (RUN - WALK) * Math.min(1, (push - BRISK) / (0.97 - BRISK)));
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
+  if (hqui.key(e)) return;
   keys.add(e.code);
   if (e.code.startsWith('Arrow')) e.preventDefault();
 });
@@ -432,7 +446,7 @@ function frame(now) {
     if (U.power.value > 800) { powerAt = null; frame.surged = false; }
   }
 
-  const playing = phase === 'play' && menu.hidden;
+  const playing = phase === 'play' && menu.hidden && !modal;
   const key = (...c) => (c.some((k) => keys.has(k)) ? 1 : 0);
   let fwd = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown');
   let side = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
@@ -457,6 +471,7 @@ function frame(now) {
     climber.step(dt, f, player, 0, 0, rx, rz, null); // ticks the cooldown
     player.step(dt, vx, vz, world.towers.bodies());
     world.towers.block(f);
+    world.solids.push(f);
     bump(f);
     // pushing forward into a wall of ivy grabs it
     if (playing && fwd > 0 && speed > 0) {
@@ -498,6 +513,10 @@ function frame(now) {
   U.player.value.copy(f);
   if (phase !== 'play') U.player.value.set(camera.position.x, 0, camera.position.z);
   world.cameras.update(dt, clock, f.x, f.y, f.z, playing && !indoors);
+  if (world.hq) {
+    world.hq.update(dt, f, world.hqEntry.full);
+    hqui.prompt(playing && !climber.on ? world.hq.reach(f, yaw) : null);
+  }
   sky.position.copy(camera.position);
   scene.fog.near = (clock * 0.85) % 4000;
 
@@ -520,6 +539,7 @@ function frame(now) {
 
   frames++;
   if (QUALITY[quality].mirror && camera.position.y < (QUALITY[quality].ultra ? 60 : 14)) mirror.render(renderer, scene, camera, world.ground);
+  if (world.hq?.active && phase === 'play') feeds.update(renderer, scene, dt, { cameras: world.cameras.list, ground: world.ground.uniforms, sky, hide: [world.hq.inside], clock, exposure: MOODS[mood].exposure });
   renderer.setRenderTarget(post.target);
   renderer.render(scene, camera);
   post.render(clock, camera);
@@ -541,7 +561,7 @@ build(Number(fromLink?.[1] || store.get('afterlight-seed')) || 2371);
 requestAnimationFrame(frame);
 
 window.__game = {
-  get world() { return world; }, player, renderer, U, robot,
+  get world() { return world; }, player, renderer, U, robot, feeds,
   bikes() { return world.root.children.filter((o) => o.material === wrecks.bike.material).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
   cars() { return world.root.children.filter((o) => o.geometry === wrecks.near || o.geometry === wrecks.far).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
   look(y, p) { yaw = y; pitch = p; },

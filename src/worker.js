@@ -34,7 +34,7 @@ export function run(kind, lot) {
     for (const name of Object.keys(TILE_METRES)) out[name] = texturePixels(name).slice();
     return out;
   }
-  if (kind === 'shell') return shellOf(lot.config, lot.seed, lot.lush, lot.cam);
+  if (kind === 'shell') return shellOf(lot.config, lot.seed, lot.lush, [lot.cam, ...(lot.clear || [])].filter(Boolean));
   const { meshes, collision } = buildFull(lot.config);
   return { meshes, collision, grid: gridData(collision) };
 }

@@ -38,3 +38,11 @@ https://sketchfab.com/3d-models/security-camera-7da2489681d749fda57ffdf1db9f0419
 License: [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/): credit the author.
 
 Changes: repacked as one GLB, lens picture dropped (the game gives the lens its own glass material), mounted and animated in code.
+
+# security-pin-pad.glb
+
+"Security Pin Pad" by KurtSteiner (Sketchfab).
+
+License: [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/): credit the author.
+
+Changes: repacked as one GLB with the textures compressed to webp, scaled and mounted on a wall plate in code.

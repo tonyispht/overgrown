@@ -3,6 +3,7 @@ import { makeRng, valueNoise } from '../vendor/building-generator/src/core/rng.j
 import { Cards, GREENS, TILE } from './leaf.js';
 
 export function growFlora(plan, seed, lush, cam = null) {
+  const keep = cam ? [].concat(cam) : [];
   const rng = makeRng(seed, 'flora');
   const cards = new Cards();
   const ground = plan.ground;
@@ -10,7 +11,7 @@ export function growFlora(plan, seed, lush, cam = null) {
   const door = (wall, level, u, v) => level.index === 0 && wall.openings.some((o) => o.kind === 'door' && u > o.u0 - 1 && u < o.u1 + 1 && v < o.v1 + 1.1);
   const standing = (x, z, y) => !plan.damage || y < plan.damage.ruinY(x, z);
   const leaf = (x, y, z, nx, nz, size, shade, tile = TILE.ivy, sway = 0.12) => {
-    if (cam && Math.hypot(x - cam.lx, z - cam.lz) < 1.3 && Math.abs(y - cam.y) < 1.4) return; // a security camera lives here
+    if (keep.some((c) => Math.hypot(x - c.lx, z - c.lz) < (c.r || 1.3) && Math.abs(y - c.y) < (c.h || 1.4))) return; // a camera, door or pin pad lives here
     const c = rng.pick(GREENS), s = shade * rng.range(0.75, 1.25);
     cards.add(x, y, z, nx + rng.range(-0.45, 0.45), rng.range(0.05, 0.7), nz + rng.range(-0.45, 0.45), size, size, rng.range(-0.6, 0.6), c[0] * s, c[1] * s, c[2] * s, tile, sway);
   };

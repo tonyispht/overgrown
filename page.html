@@ -61,6 +61,25 @@
 <div class="hud" id="help">Left thumb: push a little to walk, all the way to run.<br>Right thumb looks.<br>Keyboard: WASD, Shift, drag to look.</div>
 <div id="loading" hidden></div>
 <div id="pad"><div id="knob"></div></div>
+<style>
+  #use{position:fixed;left:50%;bottom:calc(26% + env(safe-area-inset-bottom));transform:translateX(-50%);min-height:44px;padding:0 20px;font-size:15px;border-color:var(--lamp);box-shadow:0 0 18px rgba(255,170,80,.25)}
+  #pin,#note{position:fixed;inset:0;z-index:5;background:rgba(2,7,6,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+  #pin[hidden],#note[hidden],#use[hidden]{display:none}
+  #pin>div{width:min(280px,100%);background:#0b1517;border:1px solid #2c4a4c;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;align-items:center;box-shadow:0 0 40px rgba(60,200,180,.12)}
+  #pin b{font:600 12px ui-monospace,monospace;letter-spacing:.3em;color:#8fd6c8}
+  #pinshow{font:600 26px ui-monospace,monospace;letter-spacing:.28em;min-height:38px;line-height:38px;color:#d8fff4;text-align:center;white-space:nowrap}
+  #pinshow.ok{color:#4dff8a;font-size:18px;letter-spacing:.12em}#pinshow.bad{color:#ff5a48;font-size:18px;letter-spacing:.12em}
+  #pinkeys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
+  #pinkeys button{min-height:52px;font:600 20px ui-monospace,monospace}
+  .shake{animation:shake .35s}
+  @keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+  #note>div{background:#cdc4a8;color:#26262e;border-radius:3px;padding:22px 26px;width:min(300px,100%);text-align:center;font:italic 18px Georgia,serif;transform:rotate(-1.5deg);box-shadow:0 12px 40px #000}
+  #note p{margin:.3em 0}#note p.code{font:700 34px ui-monospace,monospace;letter-spacing:.2em;font-style:normal;margin:.45em 0}
+  #note small{display:block;margin-top:10px;font-size:11px;opacity:.55;font-style:normal;font-family:system-ui,sans-serif}
+</style>
+<button class="hud" id="use" hidden></button>
+<div id="pin" role="dialog" aria-label="Pin pad" hidden><div><b>RESTRICTED</b><div id="pinshow">– – – –</div><div id="pinkeys"></div><button id="pinclose" class="quiet">Step back</button></div></div>
+<div id="note" role="dialog" aria-label="A note" hidden><div><div id="notebody"></div><small>tap to put it back</small></div></div>
 
 <style>
   #menu{position:fixed;inset:0;background:rgba(2,7,6,.7);display:flex;align-items:center;justify-content:center;padding:16px}
@@ -81,7 +100,7 @@
   <button id="quality">Graphics: High</button>
   <button id="replay">Replay the story</button>
   <button id="close" class="go">Back to the city</button>
-  <p id="credit">Robot: <a href="https://sketchfab.com/3d-models/sphere-bot-6c3a32958c2d43cdbf12a7109616bdbe" target="_blank" rel="noopener">Sphere Bot</a> by <a href="https://sketchfab.com/dennish2010" target="_blank" rel="noopener">3DHaupt</a>, <a href="http://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> (non-commercial). Textures resized and compressed.<br>Cars: <a href="https://sketchfab.com/3d-models/car-accident-a128ac6a8afd48da94f67c1ffa76da56" target="_blank" rel="noopener">Car accident</a> by <a href="https://sketchfab.com/senyul" target="_blank" rel="noopener">SenYul</a>, <a href="http://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a> (non-commercial). Ground removed, simplified, repainted.<br>Motorcycle: <a href="https://sketchfab.com/3d-models/motorcycle-d2491be97414453ea6c1f2e13b6db4a5" target="_blank" rel="noopener">Motorcycle</a> by <a href="https://sketchfab.com/vlad-vhm" target="_blank" rel="noopener">Vlad</a>, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Simplified, textures compressed.<br>Security camera: <a href="https://sketchfab.com/3d-models/security-camera-7da2489681d749fda57ffdf1db9f0419" target="_blank" rel="noopener">Security Camera</a> by <a href="https://sketchfab.com/BryanSanchinolo" target="_blank" rel="noopener">Bryan</a>, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Repacked, lens given a plain glass material.</p>
+  <p id="credit">Robot: <a href="https://sketchfab.com/3d-models/sphere-bot-6c3a32958c2d43cdbf12a7109616bdbe" target="_blank" rel="noopener">Sphere Bot</a> by <a href="https://sketchfab.com/dennish2010" target="_blank" rel="noopener">3DHaupt</a>, <a href="http://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> (non-commercial). Textures resized and compressed.<br>Cars: <a href="https://sketchfab.com/3d-models/car-accident-a128ac6a8afd48da94f67c1ffa76da56" target="_blank" rel="noopener">Car accident</a> by <a href="https://sketchfab.com/senyul" target="_blank" rel="noopener">SenYul</a>, <a href="http://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a> (non-commercial). Ground removed, simplified, repainted.<br>Motorcycle: <a href="https://sketchfab.com/3d-models/motorcycle-d2491be97414453ea6c1f2e13b6db4a5" target="_blank" rel="noopener">Motorcycle</a> by <a href="https://sketchfab.com/vlad-vhm" target="_blank" rel="noopener">Vlad</a>, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Simplified, textures compressed.<br>Security camera: <a href="https://sketchfab.com/3d-models/security-camera-7da2489681d749fda57ffdf1db9f0419" target="_blank" rel="noopener">Security Camera</a> by <a href="https://sketchfab.com/BryanSanchinolo" target="_blank" rel="noopener">Bryan</a>, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Repacked, lens given a plain glass material.<br>Pin pad: "Security Pin Pad" by KurtSteiner (Sketchfab), <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Repacked, textures compressed.</p>
 </div></div>
 <!--SCRIPT-->
 </body>

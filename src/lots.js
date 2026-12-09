@@ -1,6 +1,9 @@
 // Seeded layout: a 3 x 3 block district of tall modern towers made by the building generator.
 import { defaultConfig, randomizeConfig, sanitizeConfig } from '../vendor/building-generator/src/core/index.js';
 import { makeRng, hashString } from '../vendor/building-generator/src/core/rng.js';
+import { detailFor } from '../vendor/building-generator/src/core/detail.js';
+import { makePlan } from '../vendor/building-generator/src/core/plan.js';
+import { layoutOpenings } from '../vendor/building-generator/src/core/layout.js';
 
 export const BLOCK = 60, STREET = 14, PITCH = BLOCK + STREET, LOT = BLOCK / 2;
 export const BLOCKS = 1;                       // blocks from -1 to 1
@@ -69,6 +72,7 @@ export function makeLots(world) {
     });
   }
   placeCameras(lots);
+  placeHQ(lots);
   return lots;
 }
 
@@ -98,4 +102,41 @@ function placeCameras(lots) {
     lot.cam = { x, y, z, nx: onX ? sx : 0, nz: onX ? 0 : sz, ix, iz, lx: (x - lot.x) * lot.turn, lz: (z - lot.z) * lot.turn };
     placed++;
   }
+}
+
+/**
+ * The control room: one undamaged rectangular tower close to the start becomes the security HQ. It gets a single locked
+ * front door. lot.hq holds plain numbers (it travels to the worker): the door and pin pad in tower-local metres, the
+ * ground floor's inner rectangle and the stair well, so the command centre can be laid out around them.
+ * lot.clear lists spots the ivy keeps off.
+ */
+function placeHQ(lots) {
+  const near = (l) => Math.hypot(l.x - PITCH / 2, l.z);
+  const lot = lots
+    .filter((l) => !l.park && !l.cam && l.config.footprint.shape === 'rect' && !l.config.details.damage && l.w >= 17 && l.d >= 14 && l.config.floors.count >= 8)
+    .sort((a, b) => near(a) - near(b))[0];
+  if (!lot) return;
+  const cfg = lot.config;
+  cfg.doors.count = 1;
+  cfg.doors.placement = 'front';
+  const plan = makePlan(cfg, detailFor(cfg.complexity.level, cfg));
+  layoutOpenings(plan);
+  const first = plan.doors[0];
+  if (!first || !plan.stair) return;
+  const { wall, door, level } = first;
+  const at = (u) => [wall.a[0] + wall.dir[0] * u, wall.a[1] + wall.dir[1] * u];
+  const um = (door.u0 + door.u1) / 2;
+  // the pin pad goes on the wall just beside the doorway, on whichever side has room
+  const room = Math.min(wall.len, wall.u1) - 0.35;
+  const padU = door.u1 + 0.6 < room ? door.u1 + 0.6 : door.u0 - 0.6;
+  const loop = level.inner[0];
+  const xs = loop.map((p) => p[0]), zs = loop.map((p) => p[1]);
+  const s = plan.stair;
+  lot.hq = {
+    door: at(um), pad: at(padU), n: [...wall.n], dir: [...wall.dir], width: door.u1 - door.u0, height: door.v1,
+    y: level.y, t: plan.thickness, H: cfg.floors.height,
+    inner: [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)],
+    stair: { x0: s.x0, x1: s.x1, z0: s.z0, z1: s.z1, rot: Boolean(s.rot) },
+  };
+  lot.clear = [{ lx: at(padU)[0], lz: at(padU)[1], y: level.y + 1.1, r: 1.3, h: 1.9 }, { lx: at(um)[0], lz: at(um)[1], y: level.y + 1.2, r: 1.6, h: 2.6 }];
 }
