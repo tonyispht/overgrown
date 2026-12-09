@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../vendor/building-generator/src/core/rng.js';
 import { PITCH, BLOCK, EDGE } from './lots.js';
-import { ROAD_X, ROAD_Z1, ROAD_HALF, FOREST_HALF, roadX, roadYaw, depth } from './forestmap.js';
+import { ROAD_X, depth } from './forestmap.js';
 import { U, SUN, NOISE_GLSL, POWER_GLSL, powerUniforms, fogUniforms } from './shared.js';
 import { Cards, GREENS, TILE } from './leaf.js';
 import { leafMesh, weathered } from './materials.js';
@@ -152,16 +152,10 @@ export function makeGrass(root, mask, world) {
   const rng = makeRng(world, 'grass');
   const material = grassMaterial();
   const clumps = [clumpGeometry(rng), clumpGeometry(rng), clumpGeometry(rng)];
-  const chunks = [];
+  const chunks = new Set();
   const reach = Math.ceil(EDGE / CHUNK);
-  const cells = [];
-  for (let cx = -reach; cx < reach; cx++) for (let cz = -reach; cz < reach; cz++) cells.push([cx, cz]);
-  for (let cz = reach; cz < Math.ceil((ROAD_Z1 + 12) / CHUNK); cz++) {
-    for (let cx = Math.floor((ROAD_X - FOREST_HALF - 40) / CHUNK); cx < Math.ceil((ROAD_X + FOREST_HALF + 40) / CHUNK); cx++) {
-      if (Math.abs((cx + 0.5) * CHUNK - roadX((cz + 0.5) * CHUNK)) < FOREST_HALF + 16) cells.push([cx, cz]); // the forest along the road
-    }
-  }
-  for (const [cx, cz] of cells) {
+  /** One 10 m square of blades. The city's are made once; the forest's as you come to them (from their own dice, so they come out the same each time). */
+  const build = (cx, cz, rng, keep = true) => {
     const spots = [];
     const sow = (rng, tries) => {
       for (let i = 0; i < tries; i++) {
@@ -172,7 +166,7 @@ export function makeGrass(root, mask, world) {
       }
     };
     sow(rng, 850);
-    if (!spots.length) continue;
+    if (!spots.length) return null;
     const base1 = spots.length / 4;
     // extra blades for Ultra come after, from their own dice, so the city itself does not change
     sow(makeRng(world, `thick:${cx}:${cz}`), 700);
@@ -187,10 +181,19 @@ export function makeGrass(root, mask, world) {
     const mesh = new THREE.Mesh(g, material);
     mesh.layers.set(1);
     root.add(mesh);
-    chunks.push({ mesh, g, total: base1, most: spots.length / 4, x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK });
-  }
+    const chunk = { mesh, g, total: base1, most: spots.length / 4, x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK };
+    if (keep) chunks.add(chunk);
+    return chunk;
+  };
+  for (let cx = -reach; cx < reach; cx++) for (let cz = -reach; cz < reach; cz++) build(cx, cz, rng);
   return {
     uniforms: material.uniforms,
+    /** grass for one 10 m square of the forest; give it back with remove() */
+    add(cx, cz) {
+      const c = build(cx, cz, makeRng(world, `wild-grass:${cx}:${cz}`));
+      return c;
+    },
+    remove(c) { if (!c) return; chunks.delete(c); root.remove(c.mesh); c.g.dispose(); },
     update(x, z, range, density) {
       for (const c of chunks) {
         const d = Math.hypot(c.x - x, c.z - z) - CHUNK * 0.7;
@@ -204,7 +207,7 @@ export function makeGrass(root, mask, world) {
 }
 
 // ---- trees, shrubs, cars, rubble ----
-function tint(geometry, color) {
+export function tint(geometry, color) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry;
   const n = g.attributes.position.count, c = new THREE.Color(color), a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
@@ -305,25 +308,6 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
   }
 
 
-  // ---- the forest at the end of the road: the further you go, the thicker, taller and darker it gets
-  for (let i = 0; i < 4200; i++) {
-    const z = rng.range(EDGE + 4, ROAD_Z1 + 12), t = depth(z), x = roadX(z) + rng.range(-FOREST_HALF - 8, FOREST_HALF + 8), off = Math.abs(x - roadX(z));
-    if (off < ROAD_HALF + 0.4 && rng() > 0.05 + 0.3 * t) continue; // a few have crept onto the tarmac
-    if (rng() > 0.4 + 0.6 * t) continue;
-    shrub(x, z, rng.range(0.4, 1.3) * (1 + t * 0.9) * (off < ROAD_HALF + 0.4 ? 0.6 : 1) * (rng() < 0.06 ? 1.8 : 1));
-  }
-  let grown = 0;
-  for (let i = 0; i < 5200 && grown < 520; i++) {
-    const z = rng.range(EDGE + 8, ROAD_Z1 + 14), t = depth(z), x = roadX(z) + rng.range(-FOREST_HALF - 10, FOREST_HALF + 10), off = Math.abs(x - roadX(z));
-    if (off < ROAD_HALF + 1.2 + (1 - t) * 3.5 || rng() > 0.12 + 0.88 * t) continue;
-    tree(x, z, rng.range(8, 14) * (1 + t * 0.45));
-    grown++;
-  }
-  for (let i = 0; i < 1300; i++) { // stones, root heaves and fallen masonry along the way
-    const z = rng.range(EDGE + 6, ROAD_Z1), x = roadX(z) + rng.range(-FOREST_HALF, FOREST_HALF);
-    rubble.push([x, z, rng.range(0.2, 0.9) * (1 + depth(z))]);
-  }
-
   // wrecks left where they stopped
   const parked = [];
   const first = rng.int(0, wrecks.materials.length - 1);
@@ -363,40 +347,6 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
     const yaw = (ns ? 0 : Math.PI / 2) + rng.range(-0.5, 0.5) + (rng() < 0.5 ? Math.PI : 0);
     // step through the colours so neighbours differ and all of them turn up
     park(x, z, yaw);
-  }
-
-  // the road out: old cars everywhere along it, in lanes, across it, in the ditches, and in pile-ups
-  {
-    const spots = [];
-    const near = (x, z, d) => colliders.some((c) => Math.hypot(c.x - x, c.z - z) < d) || spots.some((p) => Math.hypot(p[0] - x, p[1] - z) < d);
-    const put = (z, off, yaw) => {
-      const cx = roadX(z), ry = roadYaw(z), x = cx + Math.cos(ry) * off, zz = z - Math.sin(ry) * off;
-      if (near(x, zz, 4.2)) return false;
-      spots.push([x, zz]);
-      park(x, zz, yaw);
-      return true;
-    };
-    // standing in the lanes, pointing out of the city or back at it
-    for (let z = EDGE + 16, n = 0; z < ROAD_Z1 - 8 && n < 70; z += rng.range(6, 16)) {
-      const lane = rng() < 0.5 ? -1 : 1, off = lane * rng.range(1.5, 2.6);
-      const yaw = roadYaw(z) + (lane < 0 ? 0 : Math.PI) + rng.range(-0.25, 0.25);
-      if (put(z, off, yaw)) n++;
-    }
-    // slewed across the road, nose in the verge
-    for (let i = 0; i < 12; i++) {
-      const z = rng.range(EDGE + 25, ROAD_Z1 - 10);
-      put(z, rng.range(-2, 2), roadYaw(z) + Math.PI / 2 + rng.range(-0.7, 0.7));
-    }
-    // pile-ups: three or four jammed together
-    for (let g = 0; g < 7; g++) {
-      const z0 = rng.range(EDGE + 40, ROAD_Z1 - 20);
-      for (let k = 0; k < 4; k++) put(z0 + rng.range(-9, 9), rng.range(-3, 3), roadYaw(z0) + rng.range(-1.8, 1.8));
-    }
-    // run off the road into the trees
-    for (let i = 0; i < 26; i++) {
-      const z = rng.range(EDGE + 20, ROAD_Z1), side = rng() < 0.5 ? -1 : 1;
-      put(z, side * rng.range(5.8, 16), roadYaw(z) + rng.range(-2.6, 2.6));
-    }
   }
 
   // the one motorcycle on its stand, by where you start

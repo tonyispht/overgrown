@@ -68,9 +68,9 @@ Author and licence: **not recorded yet. Fill in before publishing.**
 
 Changes: made by `prepare-doctor.mjs`: textures repacked as 1024 px webp, normal maps dropped, T-Pose clip removed.
 
-# road-tile.webp and road.glb (from the modular kit)
+# road.glb (from the modular kit)
 
-"Modular kit city builder starter kit", supplied by the project owner. Only the straight asphalt tile ("kit01") and 22 road signs on poles ("kit36"-"kit42", "kit47"-"kit61") are used.
+"Modular kit city builder starter kit", supplied by the project owner. Only the 22 road signs on poles ("kit36"-"kit42", "kit47"-"kit61") are used.
 Author and licence: **not recorded yet. Fill in before publishing.**
 
-Changes: made by `prepare-road.mjs`: the tile cropped from the texture atlas, the signs baked upright with their base at the origin and their share of the atlas cropped to webp. The game weathers the asphalt and tilts the signs in code.
+Changes: made by `prepare-road.mjs`: the signs baked upright with their base at the origin and their share of the atlas cropped to webp. The game tilts the signs in code. The road surface itself is the city's wet-street shader, not a kit model.

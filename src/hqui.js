@@ -1,7 +1,7 @@
 // The pin pad keypad and the note on the lamp post. Plain DOM; page.html has the markup.
 const DIGITS = /^(?:Digit|Numpad)(\d)$/;
 
-export function makeHQUI({ hq, setModal, bed }) {
+export function makeHQUI({ hq, setModal, bed, camp }) {
   const $ = (id) => document.getElementById(id);
   const use = $('use'), pin = $('pin'), show = $('pinshow'), keys = $('pinkeys'), note = $('note'), body = $('notebody'), box = pin.firstElementChild;
   let kind = null, entered = '', locked = false, open = null;
@@ -40,6 +40,7 @@ export function makeHQUI({ hq, setModal, bed }) {
 
   function activate() {
     if (kind === 'bed') { bed?.(); return; }
+    if (kind === 'camp') { camp?.(); return; }
     const h = hq();
     if (!h || !kind || open) return;
     if (kind === 'pad') { pin.hidden = false; open = 'pad'; }
@@ -57,7 +58,7 @@ export function makeHQUI({ hq, setModal, bed }) {
 
   return {
     close,
-    /** Called every frame with what is within reach: 'pad', 'note', 'bed' (with its own label) or null. */
+    /** Called every frame with what is within reach: 'pad', 'note', 'bed' or 'camp' (these two with their own label) or null. */
     prompt(what, label) {
       kind = what;
       use.hidden = !what || Boolean(open);

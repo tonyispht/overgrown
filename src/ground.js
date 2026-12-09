@@ -1,7 +1,7 @@
 // Wet streets: a painted map of grass and puddles, lamp light, ripples and a real mirror pass.
 import * as THREE from 'three';
 import { PITCH, BLOCK, EDGE } from './lots.js';
-import { forestGrass } from './forestmap.js';
+import { forestGrass, swampAt, ROAD_GLSL, ROAD_HALF, roadPhases } from './forestmap.js';
 import { U, NOISE_GLSL, POWER_GLSL, powerUniforms, fogUniforms } from './shared.js';
 
 export const SIZE = 256, RES = 640;
@@ -53,6 +53,7 @@ export function makeMask(world, lots) {
   const at = (x, z, c) => {
     const i = Math.floor((x + SIZE / 2) / cell), j = Math.floor((z + SIZE / 2) / cell);
     if (z > EDGE - 6 && c === 0) return forestGrass(x, z); // south of the city: the forest
+    if (z > EDGE + 40 && c === 1) return swampAt(x, z); // and its swamps
     return i < 0 || j < 0 || i >= RES || j >= RES ? 0 : data[(j * RES + i) * 4 + c] / 255;
   };
   return { texture, grass: (x, z) => at(x, z, 0), puddle: (x, z) => at(x, z, 1) };
@@ -60,12 +61,12 @@ export function makeMask(world, lots) {
 
 export const RIPPLES = 12;
 
-export function makeGround(mask) {
+export function makeGround(mask, swamp) {
   const uniforms = fogUniforms();
   Object.assign(powerUniforms(uniforms), {
     mask: { value: mask.texture }, lampMap: U.lampMap, mirror: { value: null }, mirrorMatrix: { value: new THREE.Matrix4() },
     useMirror: { value: 1 }, uSky: U.sky, ripples: { value: Array.from({ length: RIPPLES }, () => new THREE.Vector3(0, 0, -100)) },
-    ambient: { value: new THREE.Color() },
+    ambient: { value: new THREE.Color() }, roadPh: { value: new THREE.Vector3(...roadPhases()) }, ...swamp,
   });
   const material = new THREE.ShaderMaterial({
     fog: true, uniforms,
@@ -82,6 +83,8 @@ export function makeGround(mask) {
     fragmentShader: `
       uniform sampler2D mask, lampMap, mirror; uniform float useMirror; uniform vec3 uSky, ambient;
       uniform vec3 ripples[${RIPPLES}];
+      uniform sampler2D swamp; uniform vec2 swOrigin; uniform float swSize;
+      ${ROAD_GLSL}
       varying vec3 vWorld; varying vec4 vMirror;
       #include <fog_pars_fragment>
       ${NOISE_GLSL}
@@ -93,7 +96,14 @@ export function makeGround(mask) {
         vec2 q = mod(w + P * 0.5, P) - P * 0.5, a = abs(q);
         float side = max(a.x, a.y);
         float forest = smoothstep(EDGE - 6.0, EDGE + 18.0, w.y);
-        bool street = side > B * 0.5 + 2.5 && forest < 0.5;
+        // the road out of the city: the same wet asphalt as the streets, along a bending line
+        float roadDx = w.x - roadX(w.y), roadSl = roadSlope(w.y);
+        float dperp = abs(roadDx) / sqrt(1.0 + roadSl * roadSl);
+        float onRoad = (1.0 - smoothstep(${ROAD_HALF.toFixed(2)} - 0.2, ${ROAD_HALF.toFixed(2)} + 0.25, dperp)) * smoothstep(EDGE - 4.0, EDGE + 3.0, w.y);
+        float sw = texture2D(swamp, (w - swOrigin) / swSize).r;
+        sw = smoothstep(0.3, 0.62, sw + (noise2(w * 1.3) - 0.5) * 0.22) * step(0.001, sw) * step(EDGE + 45.0, w.y) * (1.0 - onRoad);
+        bool cityStreet = side > B * 0.5 + 2.5 && forest < 0.5;
+        bool street = cityStreet || onRoad > 0.5;
         float grit = noise2(w * 9.0), blotch = noise2(w * 0.9);
         // cracked asphalt and heaved pavement slabs
         float crack = 1.0 - smoothstep(0.0, 0.016, abs(noise2(w * 0.8 + noise2(w * 2.3) * 0.6) - 0.5));
@@ -104,21 +114,31 @@ export function makeGround(mask) {
         if (street) {
           bool alongX = a.y > B * 0.5 + 2.5, alongZ = a.x > B * 0.5 + 2.5;
           float line = 0.0;
-          if (alongZ && !alongX && abs(a.x - P * 0.5) < 0.09) line = step(fract(w.y / 4.0), 0.55);
-          if (alongX && !alongZ && abs(a.y - P * 0.5) < 0.09) line = step(fract(w.x / 4.0), 0.55);
+          if (cityStreet) {
+            if (alongZ && !alongX && abs(a.x - P * 0.5) < 0.09) line = step(fract(w.y / 4.0), 0.55);
+            if (alongX && !alongZ && abs(a.y - P * 0.5) < 0.09) line = step(fract(w.x / 4.0), 0.55);
+          } else if (abs(roadDx) / sqrt(1.0 + roadSl * roadSl) < 0.09) line = step(fract(w.y / 4.0), 0.55);
           c = mix(c, vec3(0.22, 0.17, 0.06), line * smoothstep(0.35, 0.75, noise2(w * 4.0)));
+          // the white edge lines, worn to flecks
+          if (!cityStreet) c = mix(c, vec3(0.2, 0.2, 0.19), (1.0 - smoothstep(0.05, 0.13, abs(dperp - ${(ROAD_HALF - 0.7).toFixed(2)}))) * smoothstep(0.4, 0.8, noise2(w * 3.5 + 11.0)));
         }
         c *= 1.0 - crack * 0.55;
         // soil, moss and leaf litter where things grow
         float green = smoothstep(0.02, 0.45, m.r + (grit - 0.5) * 0.25 + crack * 0.4 + smoothstep(0.62, 0.85, m.b) * 0.3);
         green = max(green, forest * smoothstep(0.1, 0.5, 0.78 + (blotch - 0.5) * 0.6)); // forest floor: moss and leaf mould, with bare earth in patches
+        // the road is taken back from its edges, and more the further it runs from the city
+        float far = clamp((w.y - EDGE) / 900.0, 0.0, 1.0);
+        float takeRoad = smoothstep(0.5, 0.9, far * 0.5 + smoothstep(0.45, 1.0, dperp / ${ROAD_HALF.toFixed(2)}) * 0.7 + (noise2(w * 0.8) - 0.5) * 0.9 + crack * 0.2 - 0.12);
+        green = mix(green, takeRoad, onRoad);
+        green *= 1.0 - sw;
         c = mix(c, mix(vec3(0.018, 0.022, 0.01), vec3(0.04, 0.075, 0.016), m.b) * (0.5 + grit), green);
         c = mix(c, vec3(0.12, 0.07, 0.02), step(0.84, noise2(w * 6.0 + 31.0)) * step(0.55, noise2(w * 0.5)) * 0.8);
 
         float lamp = texture2D(lampMap, w / 256.0 + 0.5).r * powered(w, 0.1);
         vec3 col = c * (ambient + vec3(1.0, 0.6, 0.24) * lamp * 7.0);
 
-        float puddle = smoothstep(0.3, 0.55, m.g + (noise2(w * 2.6) - 0.5) * 0.22) * (1.0 - green);
+        float roadWet = onRoad * smoothstep(0.5, 0.7, noise2(w * 0.17) * 0.75 + noise2(w * 0.55) * 0.25 + 0.14);
+        float puddle = max(smoothstep(0.3, 0.55, max(m.g, roadWet) + (noise2(w * 2.6) - 0.5) * 0.22) * (1.0 - green), sw);
         vec2 slope = (vec2(noise2(w * 3.1 + uTime * 0.12), noise2(w * 3.1 - uTime * 0.1 + 17.0)) - 0.5) * mix(0.07, 0.006, puddle);
         for (int i = 0; i < ${RIPPLES}; i++) {
           float age = uTime - ripples[i].z;
@@ -127,9 +147,10 @@ export function makeGround(mask) {
           float r = length(d), ring = r - age * 0.75;
           slope += d / max(r, 0.001) * sin(ring * 34.0) * exp(-ring * ring * 60.0) * (1.0 - age / 1.6) * 0.07;
         }
+        float wetSwamp = sw;
         vec3 view = normalize(cameraPosition - vWorld);
         float fres = pow(1.0 - clamp(view.y, 0.0, 1.0), 4.0);
-        float wet = mix(0.1 + fres * 0.45, 0.3 + fres * 0.65, puddle) * (1.0 - green * 0.88);
+        float wet = max(mix(0.1 + fres * 0.45, 0.3 + fres * 0.65, puddle) * (1.0 - green * 0.88), wetSwamp * (0.55 + fres * 0.45));
         vec3 shine = uSky * 0.8;
         if (useMirror > 0.5) {
           vec2 uv = vMirror.xy / vMirror.w + slope * vec2(1.0, 2.2);
@@ -137,6 +158,7 @@ export function makeGround(mask) {
           shine = textureLod(mirror, uv, blur).rgb * 0.6 + textureLod(mirror, uv + vec2(0.0, 0.012 * (1.0 - puddle)), blur + 1.0).rgb * 0.4;
         }
         col = mix(col, col * 0.4, puddle);
+        col = mix(col, vec3(0.006, 0.011, 0.009), sw * 0.8); // black swamp water
         col = mix(col, shine, wet);
         col += vec3(1.0, 0.62, 0.26) * lamp * pow(noise2(w * 22.0), 14.0) * (1.0 - green) * (1.0 - smoothstep(6.0, 18.0, length(cameraPosition - vWorld))) * 0.9; // wet glints
         gl_FragColor = vec4(col, 1.0);

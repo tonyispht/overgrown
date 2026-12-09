@@ -94,6 +94,12 @@ export function makeAudio() {
     jail() { tone(150, 55, 0.5, 0.7); burst(800, 2, 0.35, 0.35); burst(2400, 6, 0.25, 0.12, 'bandpass', 0.4); tone(300, 200, 0.12, 0.2, 0.55, 'square'); },
     /** drifting off */
     sleep() { tone(330, 110, 0.07, 3.2, 0, 'triangle'); tone(220, 82, 0.05, 3.6, 0.4, 'sine'); },
+    /** a fire crackling; level 0 to 1 (nearer and brighter is louder). Called every frame while one burns. */
+    fire(dt, level) {
+      if (!ctx || level < 0.02) return;
+      if (Math.random() < dt * (7 + level * 14)) burst(1200 + Math.random() * 2800, 3 + Math.random() * 4, 0.05 * level + 0.01, 0.02 + Math.random() * 0.05);
+      if (Math.random() < dt * 2.2) burst(220 + Math.random() * 160, 0.8, 0.035 * level, 0.28);
+    },
     drip(distance) {
       const f = 900 + Math.random() * 900;
       tone(f, f * 1.7, 0.05 / (1 + distance * 0.35), 0.09);

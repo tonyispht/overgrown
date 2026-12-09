@@ -11,8 +11,10 @@ import { makeAudio } from './audio.js';
 import { makeRobot, surroundings } from './robot.js';
 import { makeWrecks } from './wrecks.js';
 import { makeProps } from './props.js';
-import { makeForestRoad } from './forest.js';
-import { ROAD_Z1, FOREST_HALF, roadX } from './forestmap.js';
+import { makeSignKit } from './forest.js';
+import { makeWilds } from './wilds.js';
+import { makeSwampMap } from './swamp.js';
+import { FOREST_HALF, roadX, setForestSeed, swampAt } from './forestmap.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
@@ -22,6 +24,7 @@ import { Feeds } from './feeds.js';
 import { makePrison } from './prison.js';
 import { HQ } from './hq.js';
 import { makeHQUI } from './hqui.js';
+import { makeCamp } from './camp.js';
 import { Solids } from './solids.js';
 
 installFog();
@@ -50,7 +53,8 @@ const sun = new THREE.DirectionalLight('#ffffff', 1);
 sun.position.copy(SUN);
 const torch = new THREE.PointLight('#ffd9ad', 0, 16, 1.2);
 const lampLights = Array.from({ length: 8 }, () => new THREE.PointLight('#ffab52', 0, 19, 1.35));
-scene.add(hemi, sun, torch, ...lampLights);
+const fireLight = new THREE.PointLight('#ff8a3a', 0, 22, 1.5); // made now so the shader never has to be rebuilt
+scene.add(hemi, sun, torch, fireLight, ...lampLights);
 
 // ---- sky ----
 const skyUniforms = fogUniforms({ top: { value: new THREE.Color() }, uTime: U.time });
@@ -97,7 +101,8 @@ const wrecks = makeWrecks(skyEnv);
 const prison = makePrison(skyEnv); // where the sphere bot takes you; its fourth camera feed shows in the command centre
 const feeds = new Feeds(prison); // live camera pictures for the command centre's monitors
 let modal = false; // the pin pad or a note is up
-const hqui = makeHQUI({ hq: () => world && world.hq, bed: () => sleep(), setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } } });
+const hqui = makeHQUI({ hq: () => world && world.hq, bed: () => sleep(), camp: () => campAct(), setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } } });
+const camp = makeCamp({ scene, dot, light: fireLight, environment: null });
 let ripples = 0;
 const robot = makeRobot(scene, renderer, dot, {
   sound: (kind, at) => phase === 'play' && audio.robot(kind, camera.position.distanceTo(at)),
@@ -120,7 +125,7 @@ function applyMood() {
   U.night.value = m.night;
   wrecks.gleam(m.gleam);
   world?.props?.gleam(m.gleam);
-  world?.forest?.gleam(m.gleam);
+  world?.signs?.gleam(m.gleam);
   gleamCameras(m.gleam);
   post.ultra.haze.value = m.haze;
   post.ultra.sun.colour.copy(m.sunColor);
@@ -146,19 +151,20 @@ function build(seed) {
     jobs.clear();
     scene.remove(world.root);
     world.hq?.dispose();
-    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'forest', 'skyline', 'birds', 'air']) world[k].dispose();
+    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'signs', 'wilds', 'skyline', 'birds', 'air']) world[k].dispose();
     world.mask.texture.dispose();
     world.ground.mesh.geometry.dispose();
     world.ground.mesh.material.dispose();
   }
   const root = new THREE.Group();
   scene.add(root);
+  setForestSeed(seed);
   const lots = makeLots(seed);
   const mask = makeMask(seed, lots);
   const lamps = makeLamps(root, seed, dot);
   const props = makeProps(root, seed, lamps.lamps, skyEnv, dot);
-  const forest = makeForestRoad(root, seed, skyEnv);
-  const ground = makeGround(mask);
+  const swamp = makeSwampMap();
+  const ground = makeGround(mask, swamp.uniforms);
   root.add(ground.mesh);
   const scatter = makeScatter(root, mask, seed, lots, leaves, wrecks);
   const grass = makeGrass(root, mask, seed);
@@ -173,12 +179,14 @@ function build(seed) {
   const hqEntry = hqLot ? towers.entries.find((e) => e.lot === hqLot) : null;
   // upright things you bump into, filed by 8 m cell
   const cells = new Map();
-  for (const c of [...scatter.colliders, ...lamps.colliders, ...props.colliders, ...forest.colliders]) {
+  for (const c of [...scatter.colliders, ...lamps.colliders, ...props.colliders]) {
     const key = `${Math.floor(c.x / 8)}:${Math.floor(c.z / 8)}`;
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(c);
   }
-  world = { seed, root, lots, mask, lamps, props, forest, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, ready: false };
+  const signs = makeSignKit(skyEnv);
+  const wilds = makeWilds({ root, seed, leaves, wrecks, grass, signs, cells });
+  world = { seed, root, lots, mask, lamps, props, signs, wilds, swamp, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
   climber.reset();
@@ -206,7 +214,7 @@ function bump(p) {
   if (p.z > EDGE) {
     const cx = roadX(p.z);
     if (Math.abs(p.x - cx) > FOREST_HALF || p.x < -EDGE || p.x > EDGE + FOREST_HALF) p.z = Math.min(p.z, EDGE);
-    else { p.x = THREE.MathUtils.clamp(p.x, cx - FOREST_HALF, cx + FOREST_HALF); p.z = Math.min(p.z, ROAD_Z1); }
+    else p.x = THREE.MathUtils.clamp(p.x, cx - FOREST_HALF, cx + FOREST_HALF);
   } else {
     p.x = THREE.MathUtils.clamp(p.x, -EDGE, EDGE);
     p.z = Math.max(p.z, -EDGE);
@@ -241,6 +249,7 @@ function applyQuality() {
     world.ground.uniforms.useMirror.value = q.mirror ? 1 : 0;
     world.air.scale.value = h * 0.9;
     world.scatter.update(q.leaves);
+    world.wilds.density(q.leaves);
   }
   $('quality').textContent = `Graphics: ${q.name}`;
 }
@@ -393,6 +402,7 @@ const pace = (push) => (push <= DEAD ? 0 : push < BRISK ? WALK * (push - DEAD) /
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   if (hqui.key(e)) return;
+  if (e.code === 'KeyF' && !e.repeat && !modal) { campAct(); return; }
   keys.add(e.code);
   if (e.code.startsWith('Arrow')) e.preventDefault();
 });
@@ -452,6 +462,9 @@ function everySoOften() {
   world.towers.update(f.x, f.z, q.leaves);
   world.grass.update(f.x, f.z, q.range, q.grass);
   world.scatter.focus(f.x, f.z, [14, 22, 30, 45][quality]);
+  world.wilds.focus(f.x, f.z, [14, 22, 30, 45][quality]);
+  world.swamp.update(f.x, f.z);
+  world.wilds.update(f.z);
   indoors = world.towers.inside(f.x, f.z);
   if (indoors) { const l = indoors.lot; U.inside.value.set(l.x - l.w / 2 - 0.7, l.z - l.d / 2 - 0.7, l.x + l.w / 2 + 0.7, l.z + l.d / 2 + 0.7); } else U.inside.value.set(0, 0, 0, 0);
   const near = world.lamps.lamps.filter((l) => l.state !== 2).map((l) => [Math.hypot(l.hx - f.x, l.hz - f.z), l]).sort((a, b) => a[0] - b[0]);
@@ -497,6 +510,50 @@ const lampPower = (at) => {
 // ---- the prison: caught by the sphere bot, you wake in a locked cell and can only sleep your way out ----
 const SLEEPY = 14; // seconds before you are tired enough to sleep
 let jail = null, blackout = 0, blackoutTo = 0;
+// ---- camp: build a fire, lay out a bedroll beside it, sleep a few hours (the time of day moves on) ----
+let napping = false;
+const ahead = (d) => ({ x: player.feet.x - Math.sin(yaw) * d, z: player.feet.z - Math.cos(yaw) * d });
+const near = (p, r) => p && Math.hypot(player.feet.x - p.x, player.feet.z - p.z) < r;
+function campBlocked() {
+  if (!world || jail || napping || phase !== 'play' || climber.on || indoors || world.hq?.active) return 'Not here. Find open ground.';
+  const a = ahead(1.7);
+  if (swampAt(a.x, a.z) > 0.25 || swampAt(player.feet.x, player.feet.z) > 0.25) return 'Too wet to light a fire here.';
+  return '';
+}
+function campAct() {
+  if (napping) return;
+  if (camp.hasFire && camp.hasRoll && near(camp.state.roll, 2.2)) return campSleep();
+  if (camp.hasFire && !camp.hasRoll && near(camp.state.fire, 5)) {
+    const f = camp.state.fire, side = Math.atan2(player.feet.x - f.x, player.feet.z - f.z) + 1.2;
+    const bx = f.x + Math.sin(side) * 2.3, bz = f.z + Math.cos(side) * 2.3;
+    camp.lay(bx, bz, Math.atan2(f.x - bx, f.z - bz) + Math.PI / 2);
+    say('You unroll the bedroll.', 'Step onto it to sleep a few hours.');
+    return;
+  }
+  const why = campBlocked();
+  if (why) return say(why);
+  if (camp.hasFire) { camp.snuff(); say('You put the fire out.'); return; }
+  const a = ahead(1.8);
+  camp.light(a.x, a.z);
+  audio.start();
+  say('You light a fire.', 'Stand near it and lay out your bedroll.');
+}
+function campSleep() {
+  napping = true;
+  hqui.prompt(null);
+  audio.sleep();
+  blackoutTo = 1;
+  const hours = 4 + Math.floor(Math.random() * 4);
+  say('You lie down by the fire…');
+  setTimeout(() => {
+    mood = (mood + 1) % MOODS.length; store.set('afterlight-mood-v2', mood); applyMood();
+    camp.settle();
+    napping = false;
+    blackoutTo = 0;
+    say(`${hours} hours pass.`, `${MOODS[mood].name}. The fire has burned down to embers.`);
+  }, 3400);
+}
+$('camp').onclick = () => { audio.start(); campAct(); };
 function imprison() {
   if (jail || !prison.cells.length) return;
   const cell = prison.pickCell(), at = prison.spawn(cell);
@@ -590,6 +647,7 @@ function frame(now) {
   const len = Math.hypot(fwd, side);
   if (len > 0) { fwd /= len; side /= len; }
   if (!playing || !len) speed = 0;
+  speed *= 1 - 0.45 * (player.feet.z > EDGE ? swampAt(player.feet.x, player.feet.z) : 0); // wading is slow
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
   const vx = (-sin * fwd + cos * side) * speed, vz = (-cos * fwd - sin * side) * speed;
   if (jail) { jailFrame(dt, vx, vz); return; }
@@ -651,6 +709,12 @@ function frame(now) {
     world.hq.update(dt, f, world.hqEntry.full);
     hqui.prompt(playing && !climber.on ? world.hq.reach(f, yaw) : null);
   }
+  camp.update(dt, clock);
+  if (camp.hasFire) audio.fire(dt, Math.max(0, 1 - Math.hypot(f.x - camp.state.fire.x, f.z - camp.state.fire.z) / 22) * camp.state.burn);
+  if (playing && !napping && !climber.on && !(world.hq && world.hq.reach(f, yaw))) {
+    if (camp.hasRoll && camp.hasFire && near(camp.state.roll, 2.2)) hqui.prompt('camp', 'Sleep a few hours  [E]');
+    else if (camp.hasFire && !camp.hasRoll && near(camp.state.fire, 5)) hqui.prompt('camp', 'Lay out your bedroll  [E]');
+  }
   sky.position.copy(camera.position);
   scene.fog.near = (clock * 0.85) % 4000;
 
@@ -706,5 +770,6 @@ window.__game = {
   go(x, z, y = 0) { player.feet.set(x, y, z); player.vy = 0; slow = 1; },
   play() { ignite(); powerAt = null; U.power.value = 900; },
   mood(i) { mood = i; applyMood(); },
+  camp, campAct, get napping() { return napping; }, get moodNow() { return mood; },
   quality(i) { quality = i; chosen = String(i); applyQuality(); },
 };

@@ -1,5 +1,4 @@
-// Turns the supplied "modular kit city builder" into two small game assets:
-//   road-tile.webp  the straight asphalt tile with its two edge lines (the kit's tile "kit01", 8 m wide x 5.7 m long)
+// Turns the supplied "modular kit city builder" into one small game asset:
 //   road.glb        the kit's road signs on their poles (kit36-42 and kit47-61), baked upright, base centre at the origin
 //   node assets/prepare-road.mjs <kit.glb> <out-dir>
 import { NodeIO } from '@gltf-transform/core';
@@ -12,9 +11,6 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = await io.read(src);
 const root = doc.getRoot();
 const atlas = Buffer.from(root.listTextures()[0].getImage());
-
-// ---- the asphalt tile (two pixels in from its borders so no neighbour bleeds in)
-await sharp(atlas).extract({ left: 905, top: 7, width: 115, height: 80 }).resize(460, 320, { kernel: 'lanczos3' }).webp({ quality: 88 }).toFile(`${out}/road-tile.webp`);
 
 // ---- the signs: the part of the atlas they use, and every sign baked to world space
 const CROP = { x: 160, y: 720, w: 214, h: 214 };
