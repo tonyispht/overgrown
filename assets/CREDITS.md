@@ -10,3 +10,22 @@ Changes made here: floor plane removed, animation keys resampled, textures resiz
 some vertex data quantized. This adapted file is shared under CC BY-NC-SA 4.0.
 
 The built `index.html` embeds this model, so the same terms apply to it as shipped.
+
+# wreck-near.bin, wreck-far.bin, wreck.webp
+
+"Car accident" by [SenYul](https://sketchfab.com/senyul), from
+https://sketchfab.com/3d-models/car-accident-a128ac6a8afd48da94f67c1ffa76da56
+
+License: [CC BY-NC 4.0](http://creativecommons.org/licenses/by-nc/4.0/): credit the author,
+**non-commercial use only**.
+
+Changes: ground patch removed, aligned and simplified (`prepare-wreck.mjs`), repainted in the game.
+
+# bike-*.bin, bike*.webp
+
+"Motorcycle" by [Vlad](https://sketchfab.com/vlad-vhm), from
+https://sketchfab.com/3d-models/motorcycle-d2491be97414453ea6c1f2e13b6db4a5
+
+License: [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/): credit the author.
+
+Changes: rescaled and simplified (`prepare-bike.mjs`), textures compressed.

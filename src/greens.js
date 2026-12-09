@@ -6,6 +6,7 @@ import { PITCH, BLOCK, EDGE } from './lots.js';
 import { U, SUN, NOISE_GLSL, POWER_GLSL, powerUniforms, fogUniforms } from './shared.js';
 import { Cards, GREENS, TILE } from './leaf.js';
 import { leafMesh, weathered } from './materials.js';
+import { SCALE } from './wrecks.js';
 
 // ---- footprints in the grass: a small wrap-around map of which way each patch was pushed ----
 const TN = 128, TM = 32; // texels, metres
@@ -205,25 +206,7 @@ function tint(geometry, color) {
 }
 const box = (w, h, d, x, y, z, color) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
 
-function carGeometry(paint) {
-  // a slab of a body, a tapered cabin with dark windows, four sagging wheels
-  const taper = (w, h, d, top, deep, x, y, z, color) => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * top); p.setZ(i, p.getZ(i) * deep); }
-    g.computeVertexNormals();
-    return tint(g.translate(x, y, z), color);
-  };
-  const parts = [
-    taper(1.86, 0.34, 4.3, 0.95, 0.97, 0, 0.5, 0, paint), taper(1.84, 0.28, 4.2, 0.9, 0.93, 0, 0.8, 0, paint),
-    taper(1.66, 0.55, 2.35, 0.82, 0.62, 0, 1.2, -0.3, paint), taper(1.69, 0.36, 2.05, 0.87, 0.72, 0, 1.19, -0.3, '#121a1c'),
-    box(1.56, 0.54, 0.11, 0, 1.2, -0.35, paint), box(0.5, 0.12, 0.05, -0.55, 0.72, 2.13, '#8f958c'), box(0.5, 0.12, 0.05, 0.55, 0.72, 2.13, '#8f958c'),
-  ];
-  for (const x of [-0.86, 0.86]) for (const z of [-1.4, 1.4]) parts.push(tint(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12).rotateZ(Math.PI / 2).translate(x, 0.32, z), '#121211'));
-  return mergeGeometries(parts);
-}
-
-export function makeScatter(root, mask, world, lots, leaves) {
+export function makeScatter(root, mask, world, lots, leaves, wrecks) {
   const rng = makeRng(world, 'scatter');
   const colliders = []; // upright cylinders
   const chunks = new Map();
@@ -313,17 +296,50 @@ export function makeScatter(root, mask, world, lots, leaves) {
   }
 
   // wrecks left where they stopped
-  const paints = ['#a8603a', '#b7a56e', '#6f9490', '#a8483a', '#c2c2b2'];
-  let cars = 0;
-  for (let i = 0; i < 300 && cars < 26; i++) {
+  const parked = [];
+  const first = rng.int(0, wrecks.materials.length - 1);
+  for (let i = 0; i < 300 && parked.length < 26; i++) {
     const along = rng.range(-EDGE + 6, EDGE - 6), street = (rng.int(0, 3) - 1.5) * PITCH, lane = street + (rng() < 0.5 ? -3.2 : 3.2);
     const ns = rng() < 0.5, x = ns ? lane : along, z = ns ? along : lane;
     if (Math.hypot(x - PITCH / 2, z - 6) < 11 || colliders.some((c) => Math.hypot(c.x - x, c.z - z) < 4)) continue;
-    const yaw = (ns ? 0 : Math.PI / 2) + rng.range(-0.5, 0.5);
-    solid.push(carGeometry(rng.pick(paints)).rotateZ(rng.range(-0.04, 0.04)).rotateY(yaw).translate(x, rng.range(-0.14, 0), z));
-    for (const k of [-1.15, 0, 1.15]) colliders.push({ x: x + Math.sin(yaw) * k, z: z + Math.cos(yaw) * k, r: 0.95, h: 1.6 });
-    for (let j = 0; j < 14; j++) leaf(x + rng.range(-1.3, 1.3), rng.range(0.3, 1.2), z + rng.range(-1.8, 1.8), rng.range(-1, 1), rng.range(0.4, 1), rng.range(-1, 1), rng.range(0.5, 1.1), TILE.ivy, 1.1, 0.08);
-    cars++;
+    const yaw = (ns ? 0 : Math.PI / 2) + rng.range(-0.5, 0.5) + (rng() < 0.5 ? Math.PI : 0);
+    // step through the colours so neighbours differ and all of them turn up
+    const car = new THREE.Mesh(wrecks.far, wrecks.materials[(first + parked.length * 4) % wrecks.materials.length]);
+    car.position.set(x, rng.range(-0.12, -0.06), z);
+    car.rotation.set(0, yaw, rng.range(-0.04, 0.04), 'YXZ');
+    car.scale.setScalar(SCALE);
+    car.updateMatrix();
+    car.matrixAutoUpdate = false;
+    root.add(car);
+    parked.push(car);
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    for (const k of [-1.35, 0, 1.35]) colliders.push({ x: x + sin * k, z: z + cos * k, r: 0.95, h: 1.4 });
+    // weeds crowding the sills
+    for (let j = 0; j < 12; j++) {
+      const side = rng() < 0.5 ? -1 : 1, out = side * rng.range(0.9, 1.2), on = rng.range(-2.2, 2.2);
+      leaf(x + cos * out + sin * on, rng.range(0.1, 0.45), z - sin * out + cos * on, cos * side, rng.range(0.4, 1), -sin * side, rng.range(0.4, 0.8), TILE.ivy, 1.1, 0.08);
+    }
+  }
+
+  // motorcycles on their stands: one by where you start, the rest along the pavements
+  const bikes = [];
+  const dice = makeRng(world, 'bikes');
+  const stand = (x, z, yaw) => {
+    const bike = new THREE.Mesh(wrecks.bike.far, wrecks.bike.material);
+    bike.position.set(x, -0.03, z);
+    bike.rotation.set(0, yaw, -0.09, 'YXZ');
+    bike.updateMatrix();
+    bike.matrixAutoUpdate = false;
+    root.add(bike);
+    bikes.push(bike);
+    for (const k of [-0.65, 0, 0.65]) colliders.push({ x: x + Math.sin(yaw) * k, z: z + Math.cos(yaw) * k, r: 0.42, h: 1.2 });
+  };
+  stand(PITCH / 2 - 2.6, 7.5, 2.35);
+  for (let i = 0; i < 400 && bikes.length < 7; i++) {
+    const along = dice.range(-EDGE + 6, EDGE - 6), street = (dice.int(0, 3) - 1.5) * PITCH, side = street + (dice() < 0.5 ? -5.6 : 5.6);
+    const ns = dice() < 0.5, x = ns ? side : along, z = ns ? along : side;
+    if (inLot(x, z, 1.6) || colliders.some((c) => Math.hypot(c.x - x, c.z - z) < 2.5) || bikes.some((b) => Math.hypot(b.position.x - x, b.position.z - z) < 30)) continue;
+    stand(x, z, (ns ? 0 : Math.PI / 2) + dice.range(-0.9, 0.9));
   }
 
   const rockShape = new THREE.DodecahedronGeometry(0.6, 0);
@@ -346,6 +362,19 @@ export function makeScatter(root, mask, world, lots, leaves) {
   return {
     colliders,
     update(density) { meshes.forEach((m, i) => { m.count = Math.floor(totals[i] * density); }); },
+    /** detailed cars close by, light ones further off */
+    focus(x, z, reach) {
+      for (const car of parked) {
+        const d = Math.hypot(car.position.x - x, car.position.z - z);
+        car.geometry = d < reach ? wrecks.near : wrecks.far;
+        car.visible = d < 95;
+      }
+      for (const bike of bikes) {
+        const d = Math.hypot(bike.position.x - x, bike.position.z - z);
+        bike.geometry = d < reach * 0.6 ? wrecks.bike.near : wrecks.bike.far;
+        bike.visible = d < 75;
+      }
+    },
     dispose() {
       meshes.forEach((m) => { m.geometry.dispose(); m.dispose(); });
       wood.geometry.dispose(); wood.material.dispose();

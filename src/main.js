@@ -8,7 +8,8 @@ import { makeTrail, makeGrass, makeScatter } from './greens.js';
 import { makeLamps, makeSkyline } from './lights.js';
 import { makeBirds, makeAir } from './life.js';
 import { makeAudio } from './audio.js';
-import { makeRobot } from './robot.js';
+import { makeRobot, surroundings } from './robot.js';
+import { makeWrecks } from './wrecks.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
@@ -79,6 +80,7 @@ let mood = Math.min(2, Number(store.get('afterlight-mood')) || 0);
 // ---- shared scenery that survives a new city ----
 const atlas = leafAtlas(), dot = softDot(), leaves = leafMaterial(atlas);
 const jobs = new Jobs(), post = makePost(renderer), mirror = makeMirror(), audio = makeAudio(), trail = makeTrail();
+const wrecks = makeWrecks(surroundings(renderer));
 let ripples = 0;
 const robot = makeRobot(scene, renderer, dot, {
   sound: (kind, at) => phase === 'play' && audio.robot(kind, camera.position.distanceTo(at)),
@@ -98,6 +100,7 @@ function applyMood() {
   hemi.intensity = m.hemi;
   U.sky.value.copy(m.fog).lerp(m.top, 0.25);
   U.night.value = m.night;
+  wrecks.gleam(m.gleam);
   post.ultra.haze.value = m.haze;
   post.ultra.sun.colour.copy(m.sunColor);
   post.ultra.sun.strength = m.rays;
@@ -132,7 +135,7 @@ function build(seed) {
   const lamps = makeLamps(root, seed, dot);
   const ground = makeGround(mask);
   root.add(ground.mesh);
-  const scatter = makeScatter(root, mask, seed, lots, leaves);
+  const scatter = makeScatter(root, mask, seed, lots, leaves, wrecks);
   const grass = makeGrass(root, mask, seed);
   const skyline = makeSkyline(root, seed);
   const birds = makeBirds(root, seed);
@@ -364,6 +367,7 @@ function everySoOften() {
   const f = player.feet, q = QUALITY[quality];
   world.towers.update(f.x, f.z, q.leaves);
   world.grass.update(f.x, f.z, q.range, q.grass);
+  world.scatter.focus(f.x, f.z, [14, 22, 30, 45][quality]);
   indoors = world.towers.inside(f.x, f.z);
   const near = world.lamps.lamps.filter((l) => l.state !== 2).map((l) => [Math.hypot(l.hx - f.x, l.hz - f.z), l]).sort((a, b) => a[0] - b[0]);
   lampNear = near[0][0];
@@ -503,6 +507,8 @@ requestAnimationFrame(frame);
 
 window.__game = {
   get world() { return world; }, player, renderer, U, robot,
+  bikes() { return world.root.children.filter((o) => o.material === wrecks.bike.material).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
+  cars() { return world.root.children.filter((o) => o.geometry === wrecks.near || o.geometry === wrecks.far).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
   look(y, p) { yaw = y; pitch = p; },
   skip(seconds) { for (let s = 0; s < seconds; s += 0.05) robot.update(0.05, player.feet, camera, MOODS[mood].gleam); },
   go(x, z, y = 0) { player.feet.set(x, y, z); player.vy = 0; slow = 1; },

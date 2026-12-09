@@ -110,7 +110,7 @@ const trim = (p, most) => {
 };
 
 /** Reflections for the metal shell: a dim sky, a bright hazy horizon, dark ground and two street lamps. */
-function surroundings(renderer) {
+export function surroundings(renderer) {
   const scene = new THREE.Scene();
   const shell = new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -322,6 +322,9 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple }) {
       const a = rng() * Math.PI * 2, d = 7 + rng() * 26;
       const p = { x: pos.x + Math.sin(a) * d, z: pos.z + Math.cos(a) * d };
       if (!map.free(p.x, p.z)) continue;
+      // standing right beside you, it heads somewhere else rather than trying to walk through you
+      const nx = player.x - pos.x, nz = player.z - pos.z;
+      if (Math.hypot(nx, nz) < 4 && (p.x - pos.x) * nx + (p.z - pos.z) * nz > 0) continue;
       const street = Math.min(...[-1.5, -0.5, 0.5, 1.5].flatMap((k) => [Math.abs(p.x - k * PITCH), Math.abs(p.z - k * PITCH)])) < 8;
       const apart = Math.hypot(p.x - player.x, p.z - player.z);
       const s = rng() * 2 + (street ? 1.5 : 0) - (visited.get(`${Math.round(p.x / 12)}:${Math.round(p.z / 12)}`) || 0) - Math.max(0, apart - 35) * 0.06;
