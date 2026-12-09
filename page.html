@@ -56,6 +56,16 @@
   #loading{position:fixed;left:50%;top:45%;transform:translateX(-50%);background:var(--glass);border-radius:10px;padding:8px 14px;white-space:nowrap}
 </style>
 <div class="hud" id="card"><div id="title">The Overgrown District</div><div id="sub"></div></div>
+<style>
+  #compass{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translateX(-50%);width:min(320px,92vw);height:40px;pointer-events:none;text-shadow:0 1px 5px #000;font-size:12px;
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)}
+  #compass span{position:absolute;top:14px;transform:translateX(-50%);opacity:.6;white-space:nowrap}
+  #compass span.big{opacity:1;font-weight:700;color:var(--lamp)}#compass span.tick{top:19px;font-size:9px}
+  #compass span.mark{top:-10px;opacity:1;color:#8fe6d0;font-weight:700}
+  #compassc{position:fixed;left:50%;top:calc(64px + env(safe-area-inset-top));transform:translateX(-50%);width:0;height:0;border:5px solid transparent;border-top-color:var(--lamp);pointer-events:none}
+  #heading{position:fixed;left:50%;top:calc(42px + env(safe-area-inset-top));transform:translateX(-50%);font-size:11px;opacity:.75;pointer-events:none;text-shadow:0 1px 5px #000;font-variant-numeric:tabular-nums}
+</style>
+<div class="hud" id="heading"></div><div class="hud" id="compassc"></div><div class="hud" id="compass"></div>
 <div class="hud" id="tools"><button id="mood" aria-label="Change the time of day">◐</button><button id="sound" aria-label="Sound on or off" aria-pressed="false">🔊</button><button id="full" aria-label="Full screen" hidden>⛶</button><button id="open" aria-label="Menu">☰</button></div>
 <div id="say" role="status"></div>
 <div class="hud" id="help">Left thumb: push a little to walk, all the way to run.<br>Right thumb looks.<br>Keyboard: WASD, Shift, drag to look.</div>

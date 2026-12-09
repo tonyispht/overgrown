@@ -333,6 +333,41 @@ $('full').onclick = async () => {
   try { await ((document.fullscreenElement || document.webkitFullscreenElement) ? leave.call(document) : enter.call(root)); } catch { /* the frame refused */ }
 };
 
+// ---- compass: north is -Z, east is +X ----
+const compass = $('compass'), headingText = $('heading');
+const ticks = [];
+for (let d = 0; d < 360; d += 15) {
+  const el = document.createElement('span');
+  const name = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }[d];
+  el.textContent = name || '·';
+  if (name) el.className = d % 90 === 0 ? 'big' : '';
+  else el.className = 'tick';
+  compass.append(el);
+  ticks.push([d, el]);
+}
+const control = document.createElement('span');
+control.className = 'mark';
+compass.append(control);
+const PX = 2.1; // pixels per degree
+const wrap180 = (a) => ((a + 540) % 360) - 180;
+function updateCompass(f) {
+  const heading = ((-yaw * 180) / Math.PI + 360 * 100) % 360;
+  headingText.textContent = `${String(Math.round(heading) % 360).padStart(3, '0')}°`;
+  for (const [d, el] of ticks) {
+    const off = wrap180(d - heading);
+    el.style.display = Math.abs(off) > 80 ? 'none' : '';
+    el.style.left = `calc(50% + ${off * PX}px)`;
+  }
+  const h = world.hq;
+  if (h && !h.unlocked) {
+    const dx = h.padX - f.x, dz = h.padZ - f.z;
+    const off = wrap180((Math.atan2(dx, -dz) * 180) / Math.PI - heading);
+    control.style.display = '';
+    control.textContent = `▣ ${Math.round(Math.hypot(dx, dz))} m`;
+    control.style.left = `calc(50% + ${Math.max(-76, Math.min(76, off)) * PX}px)`;
+  } else control.style.display = 'none';
+}
+
 // ---- input ----
 const keys = new Set();
 let stick = null, look = null;
@@ -513,6 +548,7 @@ function frame(now) {
   U.player.value.copy(f);
   if (phase !== 'play') U.player.value.set(camera.position.x, 0, camera.position.z);
   world.cameras.update(dt, clock, f.x, f.y, f.z, playing && !indoors);
+  updateCompass(f);
   if (world.hq) {
     world.hq.update(dt, f, world.hqEntry.full);
     hqui.prompt(playing && !climber.on ? world.hq.reach(f, yaw) : null);
