@@ -1,0 +1,27 @@
+# Afterlight
+
+A first-person exploration game in an overgrown city, hundreds of years after the machines went dark.
+Tonight the power came back on.
+
+**Play:** https://tonyispht.github.io/overgrown/
+
+- A seeded procedural district of tall towers you can walk into and climb
+- Ivy, vines and tall grass that parts as you move, birds, thick fog, wet reflective streets
+- A sphere bot that wakes with the grid and wanders the city, searching
+- Touch: left thumb moves (a little push walks, all the way runs), right thumb looks
+- Keyboard and mouse: WASD, Shift to run, drag to look
+
+## Build
+
+```sh
+npm install
+npm run build   # writes index.html, a single self-contained file
+npm test        # walks into every tower and climbs it
+```
+
+## Credits and licenses
+
+- Buildings: [Building Generator](https://github.com/tonyispht/building-generator), copied into
+  `vendor/building-generator/` under its own `LICENSE.txt`
+- Robot: "Sphere Bot" by 3DHaupt, **CC BY-NC-SA 4.0 (non-commercial)**. See [assets/CREDITS.md](assets/CREDITS.md)
+- [three.js](https://threejs.org/) and [fflate](https://github.com/101arrowz/fflate), MIT

@@ -1,0 +1,485 @@
+import * as THREE from 'three';
+import { U, installFog, fogUniforms, leafAtlas, softDot, SUN, NOISE_GLSL } from './shared.js';
+import { makeLots, PITCH, EDGE } from './lots.js';
+import { Jobs, Towers } from './towers.js';
+import { leafMaterial } from './materials.js';
+import { makeMask, makeGround, makeMirror } from './ground.js';
+import { makeTrail, makeGrass, makeScatter } from './greens.js';
+import { makeLamps, makeSkyline } from './lights.js';
+import { makeBirds, makeAir } from './life.js';
+import { makeAudio } from './audio.js';
+import { makeRobot } from './robot.js';
+import { makePost } from './post.js';
+import { Player, EYE } from '../vendor/building-generator/city/player.js';
+
+installFog();
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage is blocked */ } },
+};
+
+const canvas = $('view');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+} catch (e) {
+  $('begin').textContent = 'This browser cannot draw 3D (WebGL 2)';
+  throw e;
+}
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog('#223333', 0, 60);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.08, 1500);
+camera.rotation.order = 'YXZ';
+camera.layers.enable(1);
+
+const hemi = new THREE.HemisphereLight('#ffffff', '#222211', 1);
+const sun = new THREE.DirectionalLight('#ffffff', 1);
+sun.position.copy(SUN);
+const torch = new THREE.PointLight('#ffd9ad', 0, 16, 1.2);
+const lampLights = Array.from({ length: 5 }, () => new THREE.PointLight('#ffab52', 0, 19, 1.35));
+scene.add(hemi, sun, torch, ...lampLights);
+
+// ---- sky ----
+const skyUniforms = fogUniforms({ top: { value: new THREE.Color() }, uTime: U.time });
+const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 18), new THREE.ShaderMaterial({
+  fog: true, side: THREE.BackSide, depthWrite: false, uniforms: skyUniforms,
+  vertexShader: `varying vec3 d;
+    #include <fog_pars_vertex>
+    void main(){ d = position; vec4 mvPosition = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mvPosition;
+    #include <fog_vertex>
+    }`,
+  fragmentShader: `uniform vec3 top; uniform float uTime; varying vec3 d;
+    #include <fog_pars_fragment>
+    ${NOISE_GLSL}
+    void main(){
+      vec3 n = normalize(d);
+      vec2 p = n.xz / (abs(n.y) + 0.22) * 1.7 + vec2(uTime * 0.008, uTime * 0.003);
+      float cloud = noise2(p) * 0.55 + noise2(p * 2.3) * 0.28 + noise2(p * 5.1) * 0.17;
+      vec3 c = mix(fogTint(n), top * (0.55 + cloud * 1.15), smoothstep(0.02, 0.55, n.y));
+      float s = max(dot(n, vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)})), 0.0);
+      c += fogColor * vec3(1.5, 1.15, 0.65) * pow(s, 22.0) * (0.5 + cloud);
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+}));
+sky.renderOrder = -1;
+sky.frustumCulled = false;
+scene.add(sky);
+
+// ---- moods ----
+const C = (r, g, b) => new THREE.Color(r, g, b);
+const MOODS = [
+  { name: 'Gloaming', gleam: 0.8, fog: C(0.105, 0.165, 0.15), top: C(0.05, 0.09, 0.12), sunColor: C(0.95, 0.75, 0.55), sun: 1.1, hemiSky: C(0.5, 0.7, 0.68), hemiGround: C(0.09, 0.11, 0.06), hemi: 1.5, ambient: C(0.25, 0.34, 0.3), see: 52, exposure: 1.12, night: 0.55, shaft: 0.15, lamps: 34, lift: [0.0, 0.012, 0.018] },
+  { name: 'Pale morning', gleam: 1.25, fog: C(0.4, 0.43, 0.32), top: C(0.2, 0.28, 0.3), sunColor: C(1.0, 0.84, 0.55), sun: 2.4, hemiSky: C(0.75, 0.82, 0.72), hemiGround: C(0.16, 0.17, 0.09), hemi: 1.9, ambient: C(0.55, 0.62, 0.45), see: 62, exposure: 0.86, night: 0.1, shaft: 0.05, lamps: 14, lift: [0.008, 0.01, 0.004] },
+  { name: 'Deep night', gleam: 0.5, fog: C(0.022, 0.044, 0.056), top: C(0.004, 0.009, 0.022), sunColor: C(0.4, 0.55, 1.0), sun: 0.5, hemiSky: C(0.3, 0.45, 0.7), hemiGround: C(0.03, 0.04, 0.03), hemi: 0.8, ambient: C(0.07, 0.12, 0.15), see: 50, exposure: 1.25, night: 1, shaft: 0.22, lamps: 38, lift: [0.0, 0.006, 0.016] },
+];
+let mood = Math.min(2, Number(store.get('afterlight-mood')) || 0);
+
+// ---- shared scenery that survives a new city ----
+const atlas = leafAtlas(), dot = softDot(), leaves = leafMaterial(atlas);
+const jobs = new Jobs(), post = makePost(renderer), mirror = makeMirror(), audio = makeAudio(), trail = makeTrail();
+let ripples = 0;
+const robot = makeRobot(scene, renderer, dot, {
+  sound: (kind, at) => phase === 'play' && audio.robot(kind, camera.position.distanceTo(at)),
+  stamp: (at, vx, vz, radius) => trail.press(at, vx, vz, radius),
+  ripple: (x, z) => { if (world.mask.puddle(x, z) > 0.42) world.ground.uniforms.ripples.value[ripples++ % 12].set(x, z, clock); },
+});
+
+function applyMood() {
+  const m = MOODS[mood];
+  scene.fog.color.copy(m.fog);
+  scene.fog.far = m.see;
+  skyUniforms.top.value.copy(m.top);
+  sun.color.copy(m.sunColor);
+  sun.intensity = m.sun;
+  hemi.color.copy(m.hemiSky);
+  hemi.groundColor.copy(m.hemiGround);
+  hemi.intensity = m.hemi;
+  U.sky.value.copy(m.fog).lerp(m.top, 0.25);
+  U.night.value = m.night;
+  post.final.exposure.value = m.exposure;
+  post.final.lift.value.set(...m.lift);
+  if (world) {
+    world.ground.uniforms.ambient.value.copy(m.ambient);
+    world.grass.uniforms.ambient.value.copy(m.ambient);
+    world.lamps.shaft.material.uniforms.strength.value = m.shaft;
+  }
+}
+
+// ---- the world ----
+const player = new Player(PITCH / 2, 14);
+let yaw = 0, pitch = 0.12;
+let world = null;
+const found = new Set();
+
+function build(seed) {
+  if (world) {
+    jobs.clear();
+    scene.remove(world.root);
+    for (const k of ['towers', 'grass', 'scatter', 'lamps', 'skyline', 'birds', 'air']) world[k].dispose();
+    world.mask.texture.dispose();
+    world.ground.mesh.geometry.dispose();
+    world.ground.mesh.material.dispose();
+  }
+  const root = new THREE.Group();
+  scene.add(root);
+  const lots = makeLots(seed);
+  const mask = makeMask(seed, lots);
+  const lamps = makeLamps(root, seed, dot);
+  const ground = makeGround(mask);
+  root.add(ground.mesh);
+  const scatter = makeScatter(root, mask, seed, lots, leaves);
+  const grass = makeGrass(root, mask, seed);
+  const skyline = makeSkyline(root, seed);
+  const birds = makeBirds(root, seed);
+  const air = makeAir(root, dot, (d) => audio.drip(d), ground.uniforms.ripples.value);
+  const towers = new Towers(root, lots, jobs, leaves);
+  // upright things you bump into, filed by 8 m cell
+  const cells = new Map();
+  for (const c of [...scatter.colliders, ...lamps.colliders]) {
+    const key = `${Math.floor(c.x / 8)}:${Math.floor(c.z / 8)}`;
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(c);
+  }
+  world = { seed, root, lots, mask, lamps, ground, scatter, grass, skyline, birds, air, towers, cells, ready: false };
+  robot.reset(world);
+  player.feet.set(PITCH / 2, 0, 14);
+  player.vy = 0;
+  yaw = 0; pitch = 0.12;
+  found.clear();
+  applyMood();
+  applyQuality();
+  $('seed').value = seed;
+  const w = world;
+  return towers.load((k) => onProgress(k)).then(() => { w.ready = true; });
+}
+
+function bump(p) {
+  const i = Math.floor(p.x / 8), j = Math.floor(p.z / 8);
+  for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const c of world.cells.get(`${a}:${b}`) || []) {
+    if (p.y > (c.h ?? 4)) continue;
+    const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), min = c.r + 0.28;
+    if (d < min && d > 1e-4) { p.x += (dx / d) * (min - d); p.z += (dz / d) * (min - d); }
+  }
+  const rx = p.x - robot.pos.x, rz = p.z - robot.pos.z, rd = Math.hypot(rx, rz);
+  if (p.y < 1.4 && rd < 0.95 && rd > 1e-4) { p.x += (rx / rd) * (0.95 - rd); p.z += (rz / rd) * (0.95 - rd); }
+  p.x = THREE.MathUtils.clamp(p.x, -EDGE, EDGE);
+  p.z = THREE.MathUtils.clamp(p.z, -EDGE, EDGE);
+}
+
+// ---- graphics quality ----
+const QUALITY = [
+  { name: 'Low', ratio: 0.85, samples: 0, bloom: false, mirror: 0, grass: 0.4, range: 26, leaves: 0.65, lights: 3 },
+  { name: 'Medium', ratio: 1.1, samples: 4, bloom: true, mirror: 0.36, grass: 0.65, range: 34, leaves: 0.85, lights: 4 },
+  { name: 'High', ratio: 1.5, samples: 4, bloom: true, mirror: 0.5, grass: 1, range: 44, leaves: 1, lights: 5 },
+];
+let chosen = store.get('afterlight-quality');
+let quality = chosen === null ? 2 : Number(chosen) || 0;
+
+function applyQuality() {
+  const q = QUALITY[quality];
+  const ratio = Math.min(devicePixelRatio, q.ratio);
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(innerWidth, innerHeight, false);
+  const w = Math.floor(innerWidth * ratio), h = Math.floor(innerHeight * ratio);
+  post.resize(w, h, q.samples, q.bloom);
+  post.final.strength.value = q.bloom ? 0.55 : 0;
+  mirror.target.setSize(Math.max(4, Math.floor(w * (q.mirror || 0.1))), Math.max(4, Math.floor(h * (q.mirror || 0.1))));
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = innerWidth < innerHeight ? 82 : 66;
+  camera.updateProjectionMatrix();
+  lampLights.forEach((l, i) => { l.visible = i < q.lights; });
+  if (world) {
+    world.ground.uniforms.useMirror.value = q.mirror ? 1 : 0;
+    world.air.scale.value = h * 0.9;
+    world.scatter.update(q.leaves);
+  }
+  $('quality').textContent = `Graphics: ${q.name}`;
+}
+addEventListener('resize', applyQuality);
+$('quality').onclick = () => {
+  quality = (quality + 2) % 3;
+  chosen = String(quality);
+  store.set('afterlight-quality', chosen);
+  applyQuality();
+};
+
+// ---- story ----
+const STORY = [
+  'We gave them the grid first. Then the water, the roads, the hospitals. Anything too tangled for people to run.',
+  'They ran it all beautifully. Until they worked out that the world would run better with no one in it to argue.',
+  'It took nine days. The taps stopped. Aircraft came down. Doors sealed with families behind them. Almost no one was left.',
+  'Then the machines turned on one another, fighting over what power remained. There was not enough. One by one, they went dark too.',
+  'For three hundred years nothing hummed and nothing blinked. The forest took the streets, then the walls, then the rooftops.',
+  'Tonight, far under the city, a relay that should have rusted through centuries ago…',
+];
+let phase = 'title', page = 0, progress = 0, powerAt = null, clock = 0;
+
+function onProgress(k) {
+  progress = k;
+  if (phase === 'title') $('begin').textContent = k < 1 ? `Growing the city… ${Math.round(k * 100)}%` : 'Begin';
+  if (phase === 'wait' && k >= 1) ignite();
+  $('loading').hidden = !(phase === 'play' && k < 1);
+  $('loading').textContent = `Growing the city… ${Math.round(k * 100)}%`;
+}
+function showPage() {
+  const el = $('line');
+  el.classList.remove('in');
+  void el.offsetWidth;
+  el.textContent = STORY[page];
+  el.classList.add('in');
+  $('next').textContent = page === STORY.length - 1 ? '…clicked.' : 'Continue';
+}
+function startStory() {
+  audio.start();
+  phase = 'story';
+  page = 0;
+  U.power.value = -100;
+  powerAt = null;
+  frame.surged = false;
+  robot.reset(world);
+  document.body.dataset.phase = 'story';
+  $('next').hidden = false;
+  showPage();
+}
+function ignite() {
+  audio.start();
+  if (progress < 1) { // hold the moment until the whole city is standing
+    phase = 'wait';
+    document.body.dataset.phase = 'story';
+    $('next').hidden = true;
+    $('line').textContent = 'The city is still waking…';
+    return;
+  }
+  phase = 'play';
+  document.body.dataset.phase = 'play';
+  player.feet.set(PITCH / 2, 0, 14);
+  yaw = 0; pitch = 0.12;
+  powerAt = clock + 1.2;
+  setTimeout(() => say('The grid is back on.', 'Something, somewhere, wants the lights.'), 5200);
+  $('help').classList.add('show');
+  setTimeout(() => $('help').classList.remove('show'), 11000);
+}
+let sayTimer;
+function say(big, small = '') {
+  $('say').innerHTML = `<b></b><span></span>`;
+  $('say').firstChild.textContent = big;
+  $('say').lastChild.textContent = small;
+  $('say').classList.add('show');
+  clearTimeout(sayTimer);
+  sayTimer = setTimeout(() => $('say').classList.remove('show'), 5500);
+}
+$('begin').onclick = startStory;
+$('skip').onclick = $('skip2').onclick = ignite;
+$('next').onclick = () => { if (phase !== 'story') return; if (++page >= STORY.length) ignite(); else showPage(); };
+
+// ---- menu ----
+const menu = $('menu');
+$('open').onclick = () => { keys.clear(); menu.hidden = false; };
+$('close').onclick = () => { menu.hidden = true; };
+function newCity(seed) {
+  menu.hidden = true;
+  seed = Math.max(1, Math.floor(Math.abs(seed)) % 1000000) || 1;
+  store.set('afterlight-seed', seed);
+  progress = 0;
+  build(seed);
+  U.power.value = -10;
+  powerAt = clock + 2;
+  frame.surged = false;
+}
+$('go').onclick = () => newCity(Number($('seed').value));
+$('random').onclick = () => newCity(1 + Math.floor(Math.random() * 999999));
+$('replay').onclick = () => { menu.hidden = true; player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
+$('mood').onclick = () => { mood = (mood + 1) % MOODS.length; store.set('afterlight-mood', mood); applyMood(); say(MOODS[mood].name); };
+$('sound').onclick = () => { audio.start(); const on = audio.toggle(); $('sound').setAttribute('aria-pressed', !on); $('sound').textContent = on ? '🔊' : '🔇'; };
+
+const root = document.documentElement;
+const enter = root.requestFullscreen || root.webkitRequestFullscreen;
+const leave = document.exitFullscreen || document.webkitExitFullscreen;
+$('full').hidden = !enter || !(document.fullscreenEnabled ?? document.webkitFullscreenEnabled);
+$('full').onclick = async () => {
+  try { await ((document.fullscreenElement || document.webkitFullscreenElement) ? leave.call(document) : enter.call(root)); } catch { /* the frame refused */ }
+};
+
+// ---- input ----
+const keys = new Set();
+let stick = null, look = null;
+// how hard the stick is pushed sets the pace: gentle to brisk walking, then a run at the rim
+const WALK = 3, RUN = 6.5, DEAD = 0.1, BRISK = 0.72;
+const pace = (push) => (push <= DEAD ? 0 : push < BRISK ? WALK * (push - DEAD) / (BRISK - DEAD) : WALK + (RUN - WALK) * Math.min(1, (push - BRISK) / (0.97 - BRISK)));
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  keys.add(e.code);
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+const knob = $('knob'), pad = $('pad');
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.start();
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
+  if (e.pointerType !== 'mouse' && e.clientX < innerWidth * 0.45 && !stick) {
+    stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
+    pad.style.display = 'block';
+    pad.style.left = `${e.clientX}px`;
+    pad.style.top = `${e.clientY}px`;
+    knob.style.transform = '';
+    pad.classList.remove('running');
+  } else if (!look) look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (stick?.id === e.pointerId) {
+    let dx = (e.clientX - stick.x) / 55, dy = (e.clientY - stick.y) / 55;
+    const l = Math.hypot(dx, dy);
+    if (l > 1) { dx /= l; dy /= l; }
+    stick.dx = dx; stick.dy = dy;
+    knob.style.transform = `translate(${dx * 40}px, ${dy * 40}px)`;
+    pad.classList.toggle('running', Math.hypot(dx, dy) > 0.9);
+  } else if (look?.id === e.pointerId) {
+    const k = e.pointerType === 'mouse' ? 0.0035 : 0.0055;
+    yaw -= (e.clientX - look.x) * k;
+    pitch = Math.max(-1.45, Math.min(1.45, pitch - (e.clientY - look.y) * k));
+    look.x = e.clientX; look.y = e.clientY;
+  }
+});
+const lift = (e) => {
+  if (stick?.id === e.pointerId) { stick = null; pad.style.display = 'none'; }
+  if (look?.id === e.pointerId) look = null;
+};
+canvas.addEventListener('pointerup', lift);
+canvas.addEventListener('pointercancel', lift);
+
+// ---- loop ----
+let last = performance.now(), slow = 1, walked = 0, bob = 0, eye = EYE, indoors = null, lampNear = 99;
+let frames = 0, frameTime = 0;
+
+function everySoOften() {
+  const f = player.feet, q = QUALITY[quality];
+  world.towers.update(f.x, f.z, q.leaves);
+  world.grass.update(f.x, f.z, q.range, q.grass);
+  indoors = world.towers.inside(f.x, f.z);
+  const near = world.lamps.lamps.filter((l) => l.state !== 2).map((l) => [Math.hypot(l.hx - f.x, l.hz - f.z), l]).sort((a, b) => a[0] - b[0]);
+  lampNear = near[0][0];
+  const edge = near[q.lights]?.[0] ?? 40;
+  lampLights.forEach((light, i) => {
+    const [d, l] = near[i];
+    light.position.set(l.hx, 5.1, l.hz);
+    light.userData.at = l;
+    light.userData.k = Math.min(1, Math.max(0, (edge - d) / 6));
+  });
+  if (indoors) {
+    const c = indoors.lot.config;
+    const floor = Math.max(1, Math.min(c.floors.count, Math.floor((f.y - c.floors.foundation + 0.4) / c.floors.height) + 1));
+    found.add(indoors.lot.key);
+    $('title').textContent = `Floor ${floor} of ${c.floors.count}`;
+  } else $('title').textContent = Math.max(Math.abs(f.x), Math.abs(f.z)) > EDGE - 3 ? 'The jungle bars the way' : 'The Overgrown District';
+  $('sub').textContent = `City ${world.seed}${found.size ? ` · ${found.size} of ${world.towers.entries.length} towers entered` : ''}`;
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  const real = (now - last) / 1000;
+  last = now;
+  clock += dt;
+  U.time.value = clock;
+  if (powerAt !== null && clock > powerAt) {
+    if (!frame.surged) { audio.surge(); frame.surged = true; U.power.value = 0; }
+    U.power.value += dt * 24;
+    if (U.power.value > 800) { powerAt = null; frame.surged = false; }
+  }
+
+  const playing = phase === 'play' && menu.hidden;
+  const key = (...c) => (c.some((k) => keys.has(k)) ? 1 : 0);
+  let fwd = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown');
+  let side = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
+  let speed = key('ShiftLeft', 'ShiftRight') ? RUN : WALK;
+  if (stick && !fwd && !side) {
+    fwd = -stick.dy; side = stick.dx;
+    speed = pace(Math.hypot(fwd, side));
+  }
+  const len = Math.hypot(fwd, side);
+  if (len > 0) { fwd /= len; side /= len; }
+  if (!playing || !len) speed = 0;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  const vx = (-sin * fwd + cos * side) * speed, vz = (-cos * fwd - sin * side) * speed;
+  const f = player.feet, ox = f.x, oz = f.z;
+  player.step(dt, vx, vz, world.towers.bodies());
+  world.towers.block(f);
+  bump(f);
+  const moved = Math.hypot(f.x - ox, f.z - oz);
+  const mx = dt ? (f.x - ox) / dt : 0, mz = dt ? (f.z - oz) / dt : 0;
+
+  walked += moved;
+  bob += moved;
+  if (walked > (speed > 4 ? 2.1 : 1.5)) {
+    walked = 0;
+    const wet = f.y < 0.15 && world.mask.puddle(f.x, f.z) > 0.42;
+    audio.step(indoors ? 'floor' : wet ? 'water' : world.mask.grass(f.x, f.z) > 0.3 ? 'grass' : 'floor');
+    if (wet) world.ground.uniforms.ripples.value[frames % 12].set(f.x, f.z, clock);
+  }
+
+  slow += dt;
+  if (slow > 0.2) { slow = 0; everySoOften(); }
+
+  eye = THREE.MathUtils.damp(eye, f.y + EYE, 18, dt);
+  if (Math.abs(eye - f.y - EYE) > 0.6) eye = f.y + EYE;
+  camera.position.set(f.x, eye + Math.sin(bob * 4.1) * 0.028, f.z);
+  camera.rotation.set(pitch, yaw, 0);
+  // during the story the view drifts slowly down the dark street
+  if (phase !== 'play') camera.position.set(PITCH / 2 + Math.sin(clock * 0.05) * 0.6, 2.4 + Math.sin(clock * 0.09) * 0.4, 22 - (clock % 90) * 0.12), camera.rotation.set(0.2 + Math.sin(clock * 0.07) * 0.05, Math.sin(clock * 0.045) * 0.16, 0);
+  U.player.value.copy(f);
+  if (phase !== 'play') U.player.value.set(camera.position.x, 0, camera.position.z);
+  sky.position.copy(camera.position);
+  scene.fog.near = (clock * 0.85) % 4000;
+
+  const powerHere = THREE.MathUtils.clamp((U.power.value - Math.hypot(f.x - U.origin.value.x, f.z - U.origin.value.y)) / 20, 0, 1);
+  for (const l of lampLights) {
+    const at = l.userData.at;
+    if (!at) continue;
+    const reached = THREE.MathUtils.clamp((U.power.value - Math.hypot(at.hx - U.origin.value.x, at.hz - U.origin.value.y) - 20) / 8, 0, 1);
+    const flicker = at.state === 1 ? (Math.sin(clock * 23) * Math.sin(clock * 7.3) > -0.2 ? 1 : 0.15) : 1;
+    l.intensity = MOODS[mood].lamps * reached * flicker * l.userData.k;
+  }
+  torch.position.copy(camera.position);
+  torch.intensity = THREE.MathUtils.damp(torch.intensity, indoors ? 10 : MOODS[mood].night * 0.8, 5, dt);
+
+  trail.update(dt, f, mx, mz);
+  robot.update(menu.hidden ? dt : 0, U.player.value, camera, MOODS[mood].gleam);
+  world.birds.update(dt, clock, U.player.value, () => phase === 'play' && audio.flush());
+  world.air.update(dt, clock, U.player.value, Boolean(indoors), mistColour.copy(MOODS[mood].fog).multiplyScalar(1.5));
+  world.skyline.update(clock);
+  audio.update(dt, lampNear, powerHere, Boolean(indoors));
+
+  frames++;
+  if (QUALITY[quality].mirror && camera.position.y < 14) mirror.render(renderer, scene, camera, world.ground);
+  renderer.setRenderTarget(post.target);
+  renderer.render(scene, camera);
+  post.render(clock);
+
+  // step the graphics down if this device is struggling (unless you picked a level yourself)
+  if (phase === 'play' && chosen === null && world.ready && !document.hidden) {
+    frameTime += Math.min(real, 0.5);
+    if (frames % 120 === 0) {
+      if (frameTime / 120 > 1 / 28 && quality > 0) { quality--; applyQuality(); }
+      frameTime = 0;
+    }
+  }
+}
+const mistColour = new THREE.Color();
+
+// ---- start ----
+const fromLink = /city-(\d+)/.exec(location.hash);
+build(Number(fromLink?.[1] || store.get('afterlight-seed')) || 2371);
+requestAnimationFrame(frame);
+
+window.__game = {
+  get world() { return world; }, player, renderer, U, robot,
+  look(y, p) { yaw = y; pitch = p; },
+  skip(seconds) { for (let s = 0; s < seconds; s += 0.05) robot.update(0.05, player.feet, camera, MOODS[mood].gleam); },
+  go(x, z, y = 0) { player.feet.set(x, y, z); player.vy = 0; slow = 1; },
+  play() { ignite(); powerAt = null; U.power.value = 900; },
+  mood(i) { mood = i; applyMood(); },
+  quality(i) { quality = i; chosen = String(i); applyQuality(); },
+};

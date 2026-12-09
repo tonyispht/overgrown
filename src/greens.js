@@ -1,0 +1,339 @@
+// Grass that parts around you, street trees and shrubs, wrecked cars and rubble.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeRng } from '../vendor/building-generator/src/core/rng.js';
+import { PITCH, BLOCK, EDGE } from './lots.js';
+import { U, NOISE_GLSL, POWER_GLSL, powerUniforms, fogUniforms } from './shared.js';
+import { Cards, GREENS, TILE } from './leaf.js';
+import { leafMesh, weathered } from './materials.js';
+
+// ---- footprints in the grass: a small wrap-around map of which way each patch was pushed ----
+const TN = 128, TM = 32; // texels, metres
+export function makeTrail() {
+  const data = new Uint8Array(TN * TN * 4);
+  for (let i = 0; i < data.length; i += 4) { data[i] = data[i + 1] = 128; data[i + 3] = 255; }
+  const texture = new THREE.DataTexture(data, TN, TN);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  U.trail.value = texture;
+  let fade = 0;
+  // push the grass aside in a circle of the given size around p, bent along (vx, vz) if moving
+  const press = (p, vx, vz, radius) => {
+    const speed = Math.hypot(vx, vz);
+    const cell = TM / TN, r = Math.ceil(radius / cell);
+    const ci = Math.floor(p.x / cell), cj = Math.floor(p.z / cell);
+    for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
+      const dx = (i + 0.5) * cell - p.x, dz = (j + 0.5) * cell - p.z, d = Math.hypot(dx, dz);
+      const k = 1 - d / radius;
+      if (k <= 0) continue;
+      const o = ((((j % TN) + TN) % TN) * TN + (((i % TN) + TN) % TN)) * 4;
+      const amount = Math.min(1, k * 1.8) * 255;
+      if (amount < data[o + 2] - 20) continue;
+      // bent away from the feet and along the way they went
+      const bx = dx / (d || 1) + (speed ? vx / speed : 0), bz = dz / (d || 1) + (speed ? vz / speed : 0);
+      const l = Math.hypot(bx, bz) || 1;
+      data[o] = 128 + (bx / l) * 127;
+      data[o + 1] = 128 + (bz / l) * 127;
+      data[o + 2] = Math.max(data[o + 2], amount);
+    }
+    texture.needsUpdate = true;
+  };
+  return {
+    press,
+    update(dt, p, vx, vz) {
+      fade += dt * 255 / 9; // flattened grass takes nine seconds to stand again
+      const step = Math.floor(fade);
+      fade -= step;
+      if (step) for (let i = 2; i < data.length; i += 4) data[i] = Math.max(0, data[i] - step);
+      if (Math.hypot(vx, vz) > 0.2 && p.y < 0.7) press(p, vx, vz, 0.75);
+      texture.needsUpdate = true;
+    },
+  };
+}
+
+// ---- grass ----
+const CHUNK = 10;
+function clumpGeometry(rng) {
+  const pos = [], h = [], index = [];
+  for (let b = 0; b < 7; b++) {
+    const a = rng() * Math.PI * 2, r = rng() * 0.22, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const face = rng() * Math.PI, wx = Math.cos(face) * 0.022, wz = Math.sin(face) * 0.022;
+    const tall = rng.range(0.55, 1.15), lx = rng.range(-0.26, 0.26), lz = rng.range(-0.26, 0.26);
+    const v = pos.length / 3;
+    for (const [t, w] of [[0, 1], [0.55, 0.75]]) {
+      const cx = x + lx * t * t, cz = z + lz * t * t;
+      pos.push(cx - wx * w, tall * t, cz - wz * w, cx + wx * w, tall * t, cz + wz * w);
+      h.push(t, t);
+    }
+    pos.push(x + lx, tall * 0.96, z + lz);
+    h.push(1);
+    index.push(v, v + 1, v + 3, v, v + 3, v + 2, v + 2, v + 3, v + 4);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('h', new THREE.Float32BufferAttribute(h, 1));
+  g.setIndex(index);
+  return g;
+}
+
+function grassMaterial() {
+  const uniforms = fogUniforms();
+  Object.assign(powerUniforms(uniforms), { uPlayer: U.player, trail: U.trail, lampMap: U.lampMap, ambient: { value: new THREE.Color() } });
+  return new THREE.ShaderMaterial({
+    fog: true, side: THREE.DoubleSide, uniforms,
+    vertexShader: `
+      attribute vec4 spot; attribute float h;
+      uniform float uTime; uniform vec3 uPlayer; uniform sampler2D trail, lampMap;
+      varying float vH, vTone, vLamp, vFlat; varying vec2 vXZ;
+      #include <fog_pars_vertex>
+      ${NOISE_GLSL}
+      void main(){
+        float c = cos(spot.z), s = sin(spot.z), size = spot.w;
+        vec3 p = vec3(position.x * c - position.z * s, position.y, position.x * s + position.z * c) * vec3(0.9 + size * 0.2, size, 0.9 + size * 0.2);
+        p.xz += spot.xy;
+        float bend = h * h * size;
+        // wind rolls across the street in waves
+        float wave = noise2(spot.xy * 0.16 - vec2(uTime * 0.55, uTime * 0.3));
+        p.x += (sin(uTime * 1.7 + spot.x * 1.3 + spot.y) * 0.05 + (wave - 0.35) * 0.34) * bend;
+        p.z += (cos(uTime * 1.4 + spot.y * 1.1) * 0.05 + (wave - 0.5) * 0.16) * bend;
+        vec2 away = p.xz - uPlayer.xz;
+        float d = length(away);
+        float feet = 1.0 - smoothstep(0.7, 1.4, abs(uPlayer.y));
+        float push = (1.0 - smoothstep(0.15, 1.25, d)) * feet;
+        vec2 dir = away / max(d, 0.001);
+        float flat1 = push;
+        vec2 bent = dir * push;
+        if (d < 14.0) {
+          vec4 t = texture2D(trail, spot.xy / ${TM.toFixed(1)});
+          float k = t.b * (1.0 - smoothstep(11.0, 14.0, d));
+          bent += (t.rg * 2.0 - 1.0) * k * (1.0 - push);
+          flat1 = max(flat1, k);
+        }
+        p.xz += bent * h * size * 0.62;
+        p.y *= 1.0 - flat1 * 0.68 * h;
+        vH = h; vTone = noise2(spot.xy * 0.37) + (fract(spot.z * 7.0) - 0.5) * 0.45; vFlat = flat1;
+        vLamp = texture2D(lampMap, spot.xy / 256.0 + 0.5).r;
+        vXZ = spot.xy;
+        vec4 mvPosition = viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      uniform vec3 ambient; varying float vH, vTone, vLamp, vFlat; varying vec2 vXZ;
+      #include <fog_pars_fragment>
+      ${POWER_GLSL}
+      void main(){
+        float tip = clamp(vH, 0.0, 1.0);
+        vec3 c = mix(vec3(0.055, 0.12, 0.022), vec3(0.17, 0.26, 0.05), smoothstep(0.2, 0.75, vTone));
+        c = mix(c, vec3(0.34, 0.3, 0.1), smoothstep(0.78, 1.05, vTone));
+        c *= 0.16 + tip * tip * 1.15 + tip * 0.2;
+        vec3 col = c * (ambient * 1.15 + vec3(1.0, 0.62, 0.22) * vLamp * powered(vXZ, 0.1) * 3.8);
+        col += vec3(0.5, 0.62, 0.55) * ambient * pow(tip, 6.0) * 0.07; // beads of water on the tips
+        gl_FragColor = vec4(col * (1.0 + vFlat * 0.25), 1.0);
+        #include <fog_fragment>
+      }`,
+  });
+}
+
+export function makeGrass(root, mask, world) {
+  const rng = makeRng(world, 'grass');
+  const material = grassMaterial();
+  const clumps = [clumpGeometry(rng), clumpGeometry(rng), clumpGeometry(rng)];
+  const chunks = [];
+  const reach = Math.ceil(EDGE / CHUNK);
+  for (let cx = -reach; cx < reach; cx++) for (let cz = -reach; cz < reach; cz++) {
+    const spots = [];
+    for (let i = 0; i < 850; i++) {
+      const x = (cx + rng()) * CHUNK, z = (cz + rng()) * CHUNK;
+      const g = mask.grass(x, z);
+      if (g < 0.08 || rng() > g) continue;
+      spots.push(x, z, rng() * 6.283, (0.14 + g * g * 0.42) * rng.range(0.65, 1.35) * (rng() < 0.025 ? 2 : 1));
+    }
+    if (!spots.length) continue;
+    const base = clumps[Math.floor(rng() * 3)];
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = base.index;
+    g.attributes.position = base.attributes.position;
+    g.attributes.h = base.attributes.h;
+    g.setAttribute('spot', new THREE.InstancedBufferAttribute(new Float32Array(spots), 4));
+    g.instanceCount = spots.length / 4;
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((cx + 0.5) * CHUNK, 0.5, (cz + 0.5) * CHUNK), CHUNK);
+    const mesh = new THREE.Mesh(g, material);
+    mesh.layers.set(1);
+    root.add(mesh);
+    chunks.push({ mesh, g, total: spots.length / 4, x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK });
+  }
+  return {
+    uniforms: material.uniforms,
+    update(x, z, range, density) {
+      for (const c of chunks) {
+        const d = Math.hypot(c.x - x, c.z - z) - CHUNK * 0.7;
+        c.mesh.visible = d < range;
+        // thin out with distance; the instances are in random order so any prefix is even
+        c.g.instanceCount = Math.floor(c.total * density * (d < 14 ? 1 : d < 28 ? 0.6 : 0.3));
+      }
+    },
+    dispose() { chunks.forEach((c) => c.g.dispose()); material.dispose(); },
+  };
+}
+
+// ---- trees, shrubs, cars, rubble ----
+function tint(geometry, color) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  const n = g.attributes.position.count, c = new THREE.Color(color), a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  g.deleteAttribute('uv');
+  return g;
+}
+const box = (w, h, d, x, y, z, color) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
+
+function carGeometry(paint) {
+  // a slab of a body, a tapered cabin with dark windows, four sagging wheels
+  const taper = (w, h, d, top, deep, x, y, z, color) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * top); p.setZ(i, p.getZ(i) * deep); }
+    g.computeVertexNormals();
+    return tint(g.translate(x, y, z), color);
+  };
+  const parts = [
+    taper(1.86, 0.34, 4.3, 0.95, 0.97, 0, 0.5, 0, paint), taper(1.84, 0.28, 4.2, 0.9, 0.93, 0, 0.8, 0, paint),
+    taper(1.66, 0.55, 2.35, 0.82, 0.62, 0, 1.2, -0.3, paint), taper(1.69, 0.36, 2.05, 0.87, 0.72, 0, 1.19, -0.3, '#121a1c'),
+    box(1.56, 0.54, 0.11, 0, 1.2, -0.35, paint), box(0.5, 0.12, 0.05, -0.55, 0.72, 2.13, '#8f958c'), box(0.5, 0.12, 0.05, 0.55, 0.72, 2.13, '#8f958c'),
+  ];
+  for (const x of [-0.86, 0.86]) for (const z of [-1.4, 1.4]) parts.push(tint(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12).rotateZ(Math.PI / 2).translate(x, 0.32, z), '#121211'));
+  return mergeGeometries(parts);
+}
+
+export function makeScatter(root, mask, world, lots, leaves) {
+  const rng = makeRng(world, 'scatter');
+  const colliders = []; // upright cylinders
+  const chunks = new Map();
+  const cardsAt = (x, z) => {
+    const key = `${Math.floor(x / 37)}:${Math.floor(z / 37)}`;
+    if (!chunks.has(key)) chunks.set(key, new Cards());
+    return chunks.get(key);
+  };
+  const solid = [];
+  const inLot = (x, z, m) => lots.some((l) => !l.park && Math.abs(x - l.x) < l.w / 2 + m && Math.abs(z - l.z) < l.d / 2 + m);
+  const leaf = (x, y, z, nx, ny, nz, size, tile, shade, sway) => {
+    const c = rng.pick(GREENS);
+    cardsAt(x, z).add(x, y, z, nx, ny, nz, size, size, rng.range(-0.5, 0.5), c[0] * shade, c[1] * shade, c[2] * shade, tile, sway);
+  };
+  const shrub = (x, z, size) => {
+    const tile = rng() < 0.42 ? TILE.fern : rng() < 0.4 ? TILE.broad : TILE.canopy;
+    const n = tile === TILE.canopy ? 7 : 4;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rng(), r = tile === TILE.canopy ? size * 0.4 : size * 0.12;
+      leaf(x + Math.cos(a) * r, size * (tile === TILE.canopy ? rng.range(0.25, 0.7) : 0.46), z + Math.sin(a) * r, Math.cos(a), 0.3, Math.sin(a), size, tile, rng.range(0.85, 1.35), 0.22);
+    }
+  };
+  const tree = (x, z, tall) => {
+    const lean = rng.range(-0.12, 0.12), lean2 = rng.range(-0.12, 0.12);
+    const trunk = new THREE.CylinderGeometry(tall * 0.022, tall * 0.055, tall, 7, 3).translate(0, tall / 2, 0);
+    const p = trunk.attributes.position;
+    for (let i = 0; i < p.count; i++) { const k = p.getY(i) / tall; p.setX(i, p.getX(i) + x + lean * tall * k * k); p.setZ(i, p.getZ(i) + z + lean2 * tall * k * k); }
+    solid.push(tint(trunk, '#3a3228'));
+    colliders.push({ x, z, r: tall * 0.055 });
+    const tx = x + lean * tall, tz = z + lean2 * tall, R = tall * rng.range(0.28, 0.4);
+    // several uneven boughs rather than one ball
+    for (let bough = 0; bough < 6; bough++) {
+      const ba = rng() * 6.283, bd = bough ? R * rng.range(0.5, 1.15) : 0;
+      const bx = tx + Math.cos(ba) * bd, bz = tz + Math.sin(ba) * bd, by = tall * rng.range(0.68, 1.02), br = R * rng.range(0.45, 0.75);
+      for (let i = 0; i < 20; i++) {
+        const a = rng() * 6.283, h = rng.range(-1, 1), q = Math.sqrt(1 - h * h) * br * rng.range(0.5, 1.25);
+        leaf(bx + Math.cos(a) * q, by + h * br * 0.6, bz + Math.sin(a) * q, Math.cos(a), h + 0.3, Math.sin(a), rng.range(0.8, 1.5), TILE.canopy, 0.85 + h * 0.45, 0.5);
+      }
+      const limb = new THREE.CylinderGeometry(0.03, tall * 0.02, 1, 5).translate(0, 0.5, 0);
+      const from = new THREE.Vector3(x + lean * tall * 0.36, tall * 0.6, z + lean2 * tall * 0.36), to = new THREE.Vector3(bx, by, bz).sub(from);
+      limb.scale(1, to.length(), 1).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.normalize()));
+      solid.push(tint(limb.translate(from.x, from.y, from.z), '#3a3228'));
+    }
+    // ivy up the trunk
+    for (let y = 0.3; y < tall * 0.6; y += 0.28) {
+      const a = rng() * 6.283, k = y / tall;
+      leaf(x + lean * tall * k * k + Math.cos(a) * 0.3, y, z + lean2 * tall * k * k + Math.sin(a) * 0.3, Math.cos(a), 0.2, Math.sin(a), 0.6, TILE.ivy, 0.9, 0.1);
+    }
+  };
+
+  // scattered growth along the streets and in the courtyards
+  for (let i = 0; i < 5200; i++) {
+    const x = rng.range(-EDGE, EDGE), z = rng.range(-EDGE, EDGE);
+    if (mask.grass(x, z) < 0.45 || inLot(x, z, 0.6)) continue;
+    shrub(x, z, rng.range(0.35, 1.05) * (rng() < 0.05 ? 1.9 : 1));
+  }
+  // trees, mostly near the pavements
+  let planted = 0;
+  for (let i = 0; i < 900 && planted < 75; i++) {
+    const x = rng.range(-EDGE + 3, EDGE - 3), z = rng.range(-EDGE + 3, EDGE - 3);
+    if (inLot(x, z, 2.2) || Math.hypot(x - PITCH / 2, z - 8) < 9 || mask.grass(x, z) < 0.3) continue;
+    const q = (v) => Math.abs((((v % PITCH) + PITCH) % PITCH) - PITCH / 2);
+    if (Math.min(q(x), q(z)) < 3.4) continue; // keep the road open
+    tree(x, z, rng.range(4.5, 9.5));
+    planted++;
+  }
+  // collapsed lots: a grove over a heap of concrete
+  const rubble = [];
+  for (const l of lots.filter((l) => l.park)) {
+    for (let i = 0; i < 7; i++) tree(l.x + rng.range(-9, 9), l.z + rng.range(-8, 8), rng.range(6, 12));
+    for (let i = 0; i < 70; i++) shrub(l.x + rng.range(-11, 11), l.z + rng.range(-10, 10), rng.range(0.8, 2.2));
+    for (let i = 0; i < 60; i++) rubble.push([l.x + rng.range(-9, 9), l.z + rng.range(-8, 8), rng.range(0.3, 1.6)]);
+  }
+  // the edge of the district: a wall of jungle over fallen masonry
+  for (let s = -EDGE; s <= EDGE; s += 2.1) {
+    for (const [x, z] of [[s, EDGE + 1.5], [s, -EDGE - 1.5], [EDGE + 1.5, s], [-EDGE - 1.5, s]]) {
+      for (let i = 0; i < 3; i++) shrub(x + rng.range(-1.5, 1.5), z + rng.range(-1.5, 1.5), rng.range(1.8, 4.2));
+      rubble.push([x + rng.range(-2, 2), z + rng.range(-2, 2), rng.range(0.8, 2.6)]);
+      if (rng() < 0.12) tree(x + Math.sign(x) * 2, z + Math.sign(z) * 2, rng.range(8, 14));
+    }
+  }
+  // debris at the foot of the towers
+  for (let i = 0; i < 900; i++) {
+    const x = rng.range(-EDGE, EDGE), z = rng.range(-EDGE, EDGE);
+    if (inLot(x, z, 0.2) || !inLot(x, z, 3.5)) continue;
+    rubble.push([x, z, rng.range(0.12, 0.6)]);
+  }
+
+  // wrecks left where they stopped
+  const paints = ['#a8603a', '#b7a56e', '#6f9490', '#a8483a', '#c2c2b2'];
+  let cars = 0;
+  for (let i = 0; i < 300 && cars < 26; i++) {
+    const along = rng.range(-EDGE + 6, EDGE - 6), street = (rng.int(0, 3) - 1.5) * PITCH, lane = street + (rng() < 0.5 ? -3.2 : 3.2);
+    const ns = rng() < 0.5, x = ns ? lane : along, z = ns ? along : lane;
+    if (Math.hypot(x - PITCH / 2, z - 6) < 11 || colliders.some((c) => Math.hypot(c.x - x, c.z - z) < 4)) continue;
+    const yaw = (ns ? 0 : Math.PI / 2) + rng.range(-0.5, 0.5);
+    solid.push(carGeometry(rng.pick(paints)).rotateZ(rng.range(-0.04, 0.04)).rotateY(yaw).translate(x, rng.range(-0.14, 0), z));
+    for (const k of [-1.15, 0, 1.15]) colliders.push({ x: x + Math.sin(yaw) * k, z: z + Math.cos(yaw) * k, r: 0.95, h: 1.6 });
+    for (let j = 0; j < 14; j++) leaf(x + rng.range(-1.3, 1.3), rng.range(0.3, 1.2), z + rng.range(-1.8, 1.8), rng.range(-1, 1), rng.range(0.4, 1), rng.range(-1, 1), rng.range(0.5, 1.1), TILE.ivy, 1.1, 0.08);
+    cars++;
+  }
+
+  const rockShape = new THREE.DodecahedronGeometry(0.6, 0);
+  const rocks = new THREE.InstancedMesh(rockShape, weathered(new THREE.MeshLambertMaterial({ color: '#77766a', flatShading: true }), '0.0'), rubble.length);
+  const o = new THREE.Object3D();
+  rubble.forEach(([x, z, s], i) => {
+    o.position.set(x, s * 0.12, z);
+    o.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    o.scale.set(s * rng.range(0.7, 1.8), s * rng.range(0.25, 0.8), s * rng.range(0.7, 1.4));
+    o.updateMatrix();
+    rocks.setMatrixAt(i, o.matrix);
+    if (s > 0.9) colliders.push({ x, z, r: s * 0.5, h: s });
+  });
+  const wood = new THREE.Mesh(mergeGeometries(solid), weathered(new THREE.MeshLambertMaterial({ vertexColors: true }), '0.0'));
+  root.add(rocks, wood);
+  const meshes = [...chunks.values()].map((c) => leafMesh(c.pack(), leaves));
+  root.add(...meshes);
+  const totals = meshes.map((m) => m.count);
+
+  return {
+    colliders,
+    update(density) { meshes.forEach((m, i) => { m.count = Math.floor(totals[i] * density); }); },
+    dispose() {
+      meshes.forEach((m) => { m.geometry.dispose(); m.dispose(); });
+      wood.geometry.dispose(); wood.material.dispose();
+      rockShape.dispose(); rocks.material.dispose(); rocks.dispose();
+    },
+  };
+}
