@@ -65,8 +65,12 @@ export function makeWrecks(environment) {
   const map = load(picture, true);
 
   const materials = PAINTS.map((paint) => {
-    const m = new THREE.MeshStandardMaterial({ map, roughness: 0.62, metalness: 0.08, envMap: environment, side: THREE.DoubleSide });
-    const colour = { value: new THREE.Color(paint) };
+    const m = new THREE.MeshStandardMaterial({ map, roughness: 0.82, metalness: 0.05, envMap: environment, side: THREE.DoubleSide });
+    // centuries of sun and rain: paint drained of colour and dark
+    const faded = new THREE.Color(paint), hsl = {};
+    faded.getHSL(hsl);
+    faded.setHSL(hsl.h, hsl.s * 0.4, hsl.l * 0.52);
+    const colour = { value: faded };
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uPaint = colour;
       shader.vertexShader = 'attribute float paint; varying float vPaint; varying vec3 vOn, vUp, vCar;\n' + shader.vertexShader
@@ -92,8 +96,8 @@ export function makeWrecks(environment) {
             vec3 painted = uPaint * clamp(pow(max(lum, 0.0) / 0.03, 0.38), 0.35, 1.25);
             diffuseColor.rgb = mix(scan * mix(1.0, 0.22, glass), painted, w);
             float n = noise2(vOn.xz * 3.1 + vOn.y * 2.3) * 0.65 + noise2(vOn.zy * 11.0 + vOn.x * 7.0) * 0.35;
-            rust = smoothstep(0.58, 0.74, n) * (1.0 - glass);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.05, 0.012) * (0.45 + noise2(vOn.xz * 31.0 + vOn.y * 23.0)), rust * 0.88);
+            rust = smoothstep(0.52, 0.72, n) * (1.0 - glass);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.05, 0.012) * (0.45 + noise2(vOn.xz * 31.0 + vOn.y * 23.0)), rust * 0.9);
             moss = smoothstep(0.62, 0.8, noise2(vOn.xz * 2.2 + 5.0) * 0.7 + noise2(vOn.xz * 9.0) * 0.3 + (vUp.y - 0.7) * 0.35);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.085, 0.012) * (0.5 + noise2(vOn.xz * 40.0)), moss);
           }`)
@@ -105,6 +109,7 @@ export function makeWrecks(environment) {
 
   const metal = load(bikeMetal);
   const bike = new THREE.MeshStandardMaterial({ map: load(bikeColour, true), roughnessMap: metal, metalnessMap: metal, metalness: 0.7, normalMap: load(bikeBumps), envMap: environment });
+  bike.color.setScalar(0.62); // weathered like the cars
   bike.normalScale.set(1, -1); // no stored tangents: glTF's up is this way round
 
   return {

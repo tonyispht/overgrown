@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/walk-test.mjs"
+    "test": "node test/walk-test.mjs",
+    "test:climb": "node test/climb-test.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.3",

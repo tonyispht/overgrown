@@ -13,6 +13,7 @@ import { makeWrecks } from './wrecks.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
+import { IvyGrid, Climber } from './climb.js';
 
 installFog();
 const $ = (id) => document.getElementById(id);
@@ -117,6 +118,7 @@ function applyMood() {
 
 // ---- the world ----
 const player = new Player(PITCH / 2, 14);
+const climber = new Climber(null);
 let yaw = 0, pitch = 0.12;
 let world = null;
 const found = new Set();
@@ -152,6 +154,8 @@ function build(seed) {
   }
   world = { seed, root, lots, mask, lamps, ground, scatter, grass, skyline, birds, air, towers, cells, ready: false };
   robot.reset(world);
+  climber.grid = towers.ivy;
+  climber.reset();
   player.feet.set(PITCH / 2, 0, 14);
   player.vy = 0;
   yaw = 0; pitch = 0.12;
@@ -362,7 +366,7 @@ canvas.addEventListener('pointerup', lift);
 canvas.addEventListener('pointercancel', lift);
 
 // ---- loop ----
-let last = performance.now(), slow = 1, walked = 0, bob = 0, eye = EYE, indoors = null, lampNear = 99;
+let last = performance.now(), slow = 1, walked = 0, bob = 0, bobAmp = 0, climbBob = 0, eye = EYE, indoors = null, lampNear = 99;
 let frames = 0, frameTime = 0;
 
 function everySoOften() {
@@ -438,15 +442,29 @@ function frame(now) {
   if (!playing || !len) speed = 0;
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
   const vx = (-sin * fwd + cos * side) * speed, vz = (-cos * fwd - sin * side) * speed;
-  const f = player.feet, ox = f.x, oz = f.z;
-  player.step(dt, vx, vz, world.towers.bodies());
-  world.towers.block(f);
-  bump(f);
+  const f = player.feet, ox = f.x, oz = f.z, oy = f.y;
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  if (!playing) climber.reset();
+  if (climber.on) {
+    // hanging on the ivy: forward/back climbs, sideways shuffles, Space lets go
+    if (keys.has('Space')) { f.x += climber.nx * 0.5; f.z += climber.nz * 0.5; climber.release(player); }
+    else climber.step(dt, f, player, speed ? fwd : 0, speed ? side : 0, rx, rz, world.towers.bodies());
+  } else {
+    climber.step(dt, f, player, 0, 0, rx, rz, null); // ticks the cooldown
+    player.step(dt, vx, vz, world.towers.bodies());
+    world.towers.block(f);
+    bump(f);
+    // pushing forward into a wall of ivy grabs it
+    if (playing && fwd > 0 && speed > 0 && Math.hypot(f.x - ox, f.z - oz) < speed * dt * 0.4) climber.tryGrab(f, -sin, -cos, player, world.towers.bodies());
+  }
   const moved = Math.hypot(f.x - ox, f.z - oz);
   const mx = dt ? (f.x - ox) / dt : 0, mz = dt ? (f.z - oz) / dt : 0;
 
   walked += moved;
-  bob += moved;
+  bob += moved * Math.PI / (speed > 4 ? 2.1 : 1.5); // one dip per footstep
+  if (climber.on) climbBob += Math.abs(f.y - oy) * 2.4;
+  const grounded = player.onFloor && !climber.on;
+  bobAmp = THREE.MathUtils.damp(bobAmp, grounded ? Math.min(1.25, (dt ? moved / dt : 0) / 4.2) : 0, 9, dt);
   if (walked > (speed > 4 ? 2.1 : 1.5)) {
     walked = 0;
     const wet = f.y < 0.15 && world.mask.puddle(f.x, f.z) > 0.42;
@@ -459,8 +477,14 @@ function frame(now) {
 
   eye = THREE.MathUtils.damp(eye, f.y + EYE, 18, dt);
   if (Math.abs(eye - f.y - EYE) > 0.6) eye = f.y + EYE;
-  camera.position.set(f.x, eye + Math.sin(bob * 4.1) * 0.028, f.z);
-  camera.rotation.set(pitch, yaw, 0);
+  const sway = Math.sin(bob) * 0.024 * bobAmp;
+  let bx = f.x + rx * sway, bz = f.z + rz * sway, by = eye - Math.abs(Math.sin(bob)) * 0.06 * bobAmp;
+  if (climber.on) { // hand over hand, and out from the wall to look around when you stop
+    by += Math.sin(climbBob * Math.PI) * 0.035;
+    bx += climber.nx * climber.lean * 0.55; bz += climber.nz * climber.lean * 0.55;
+  }
+  camera.position.set(bx, by, bz);
+  camera.rotation.set(pitch + Math.sin(bob * 2) * 0.004 * bobAmp, yaw, sway * -0.22);
   // during the story the view drifts slowly down the dark street
   if (phase !== 'play') camera.position.set(PITCH / 2 + Math.sin(clock * 0.05) * 0.6, 2.4 + Math.sin(clock * 0.09) * 0.4, 22 - (clock % 90) * 0.12), camera.rotation.set(0.2 + Math.sin(clock * 0.07) * 0.05, Math.sin(clock * 0.045) * 0.16, 0);
   U.player.value.copy(f);

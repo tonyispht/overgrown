@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { run } from './worker.js';
 import { weathered, leafMesh } from './materials.js';
+import { IvyGrid } from './climb.js';
 import { GridCollider } from '../vendor/building-generator/city/collision.js';
 import { TEXTURE_SIZE } from '../vendor/building-generator/src/core/textures.js';
 
@@ -77,6 +78,7 @@ export class Towers {
     this.entries = lots.filter((l) => !l.park).map((lot) => ({ lot, shell: null, full: null, loading: false }));
     this.dead = false;
     this.done = 0;
+    this.ivy = new IvyGrid(); // where the climbable ivy hangs, filled in as shells arrive
   }
 
   load(onProgress) {
@@ -123,6 +125,7 @@ export class Towers {
     g.setIndex(new THREE.BufferAttribute(r.index, 1));
     e.shell = new THREE.Mesh(g, this.shellMaterial);
     this.place(e.shell, e.lot);
+    this.ivy.addFlora(e.lot, r.flora);
     e.flora = leafMesh(r.flora, this.leaves);
     e.floraCount = e.flora.count;
     this.place(e.flora, e.lot);
