@@ -75,7 +75,9 @@ const MOODS = [
   { name: 'Pale morning', haze: 0.035, rays: 0.28, gleam: 1.25, fog: C(0.4, 0.43, 0.32), top: C(0.2, 0.28, 0.3), sunColor: C(1.0, 0.84, 0.55), sun: 2.4, hemiSky: C(0.75, 0.82, 0.72), hemiGround: C(0.16, 0.17, 0.09), hemi: 1.9, ambient: C(0.55, 0.62, 0.45), see: 62, exposure: 0.86, night: 0.1, shaft: 0.05, lamps: 14, lift: [0.008, 0.01, 0.004] },
   { name: 'Deep night', haze: 0.15, rays: 0.18, gleam: 0.5, fog: C(0.022, 0.044, 0.056), top: C(0.004, 0.009, 0.022), sunColor: C(0.4, 0.55, 1.0), sun: 0.5, hemiSky: C(0.3, 0.45, 0.7), hemiGround: C(0.03, 0.04, 0.03), hemi: 0.8, ambient: C(0.07, 0.12, 0.15), see: 50, exposure: 1.25, night: 1, shaft: 0.22, lamps: 38, lift: [0.0, 0.006, 0.016] },
 ];
-let mood = Math.min(2, Number(store.get('afterlight-mood')) || 0);
+// starts in deep night so the lights coming on show to best effect; the time-of-day button still cycles and is remembered
+const savedMood = store.get('afterlight-mood-v2');
+let mood = savedMood === null || savedMood === undefined || savedMood === '' ? 2 : Math.min(2, Number(savedMood) || 0);
 
 // ---- shared scenery that survives a new city ----
 const atlas = leafAtlas(), dot = softDot(), leaves = leafMaterial(atlas);
@@ -299,7 +301,7 @@ function newCity(seed) {
 $('go').onclick = () => newCity(Number($('seed').value));
 $('random').onclick = () => newCity(1 + Math.floor(Math.random() * 999999));
 $('replay').onclick = () => { menu.hidden = true; player.feet.set(PITCH / 2, 0, 14); yaw = 0; pitch = 0.12; startStory(); };
-$('mood').onclick = () => { mood = (mood + 1) % MOODS.length; store.set('afterlight-mood', mood); applyMood(); say(MOODS[mood].name); };
+$('mood').onclick = () => { mood = (mood + 1) % MOODS.length; store.set('afterlight-mood-v2', mood); applyMood(); say(MOODS[mood].name); };
 $('sound').onclick = () => { audio.start(); const on = audio.toggle(); $('sound').setAttribute('aria-pressed', !on); $('sound').textContent = on ? '🔊' : '🔇'; };
 
 const root = document.documentElement;
