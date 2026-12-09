@@ -8,6 +8,7 @@ Tonight the power came back on.
 - A seeded procedural district of tall towers you can walk into and climb
 - Ivy, vines and tall grass that parts as you move, birds, thick fog, wet reflective streets
 - A sphere bot that wakes with the grid and wanders the city, searching
+- Four graphics levels; Ultra adds light scattering in the fog, sun rays, contact shading and thicker wet grass
 - Touch: left thumb moves (a little push walks, all the way runs), right thumb looks
 - Keyboard and mouse: WASD, Shift to run, drag to look
 

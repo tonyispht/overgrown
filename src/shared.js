@@ -13,6 +13,7 @@ export const U = {
   night: { value: 0.5 },
   lampMap: { value: null },
   trail: { value: null },
+  ultra: { value: 0 },
 };
 
 export const POWER_GLSL = `

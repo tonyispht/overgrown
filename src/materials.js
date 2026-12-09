@@ -1,6 +1,6 @@
 // Weathered, moss-stained, powered materials for the towers, and the leaf material.
 import * as THREE from 'three';
-import { U, NOISE_GLSL, POWER_GLSL, powerUniforms } from './shared.js';
+import { U, SUN, NOISE_GLSL, POWER_GLSL, powerUniforms } from './shared.js';
 
 const WORLD_VERT = `
   vec4 wp4 = vec4(transformed, 1.0);
@@ -61,6 +61,9 @@ export function leafMaterial(atlas) {
     powerUniforms(shader.uniforms);
     shader.uniforms.uPlayer = U.player;
     shader.uniforms.lampMap = U.lampMap;
+    shader.uniforms.uUltra = U.ultra;
+    shader.uniforms.uNight = U.night;
+    shader.uniforms.uSky = U.sky;
     shader.vertexShader = 'attribute vec2 leaf; uniform float uTime; uniform vec3 uPlayer; varying vec3 vWorld; varying float vTop;\n' + shader.vertexShader
       .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = uv * 0.5 + vec2(mod(leaf.x, 2.0), floor(leaf.x / 2.0)) * 0.5;\n // atlas rows are stored top-down\n vMapUv = vec2(vMapUv.x, (floor(leaf.x / 2.0) + 1.0 - uv.y) * 0.5);')
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(0.0, 0.0, 1.0) + vec3((uv.x - 0.5) * 0.7, (uv.y - 0.5) * 0.7, 0.0));')
@@ -77,7 +80,7 @@ export function leafMaterial(atlas) {
         vec4 mvPosition = viewMatrix * wp;
         gl_Position = projectionMatrix * mvPosition;`)
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = wp;');
-    shader.fragmentShader = 'uniform sampler2D lampMap; varying vec3 vWorld; varying float vTop;\n' + POWER_GLSL + '\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform sampler2D lampMap; uniform float uUltra, uNight; uniform vec3 uSky; varying vec3 vWorld; varying float vTop;\n' + NOISE_GLSL + '\n' + POWER_GLSL + '\n' + shader.fragmentShader
       .replace('#include <alphatest_fragment>', `
         diffuseColor.a = (diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.001) + 0.5;
         if (diffuseColor.a < 0.5) discard;`)
@@ -86,6 +89,16 @@ export function leafMaterial(atlas) {
         {
           float lamp = texture2D(lampMap, vWorld.xz / 256.0 + 0.5).r * (1.0 - smoothstep(2.0, 11.0, vWorld.y)) * powered(vWorld.xz, 0.1);
           totalEmissiveRadiance += diffuseColor.rgb * (vec3(0.05, 0.07, 0.04) + vec3(1.0, 0.6, 0.22) * lamp * 2.2);
+          if (uUltra > 0.5) {
+            vec3 ray = vWorld - cameraPosition;
+            float far = length(ray);
+            // light coming through the leaf from behind
+            float through = pow(max(dot(ray / far, vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)})), 0.0), 3.0);
+            totalEmissiveRadiance += diffuseColor.rgb * vec3(1.3, 1.25, 0.45) * (through * 1.5 + 0.04) * (1.0 - uNight * 0.8);
+            // beads of water catching the sky and the lamps
+            float bead = pow(noise2(vMapUv * 260.0 + vWorld.xz * 3.0), 18.0) * (1.0 - smoothstep(5.0, 20.0, far));
+            totalEmissiveRadiance += (uSky * 2.2 + vec3(1.0, 0.65, 0.3) * lamp * 3.0) * bead * (0.7 + 0.3 * sin(uTime * 2.0 + vWorld.x * 40.0));
+          }
         }`);
   };
   return material;

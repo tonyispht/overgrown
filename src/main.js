@@ -10,6 +10,7 @@ import { makeBirds, makeAir } from './life.js';
 import { makeAudio } from './audio.js';
 import { makeRobot } from './robot.js';
 import { makePost } from './post.js';
+import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
 
 installFog();
@@ -37,7 +38,7 @@ const hemi = new THREE.HemisphereLight('#ffffff', '#222211', 1);
 const sun = new THREE.DirectionalLight('#ffffff', 1);
 sun.position.copy(SUN);
 const torch = new THREE.PointLight('#ffd9ad', 0, 16, 1.2);
-const lampLights = Array.from({ length: 5 }, () => new THREE.PointLight('#ffab52', 0, 19, 1.35));
+const lampLights = Array.from({ length: 8 }, () => new THREE.PointLight('#ffab52', 0, 19, 1.35));
 scene.add(hemi, sun, torch, ...lampLights);
 
 // ---- sky ----
@@ -69,9 +70,9 @@ scene.add(sky);
 // ---- moods ----
 const C = (r, g, b) => new THREE.Color(r, g, b);
 const MOODS = [
-  { name: 'Gloaming', gleam: 0.8, fog: C(0.105, 0.165, 0.15), top: C(0.05, 0.09, 0.12), sunColor: C(0.95, 0.75, 0.55), sun: 1.1, hemiSky: C(0.5, 0.7, 0.68), hemiGround: C(0.09, 0.11, 0.06), hemi: 1.5, ambient: C(0.25, 0.34, 0.3), see: 52, exposure: 1.12, night: 0.55, shaft: 0.15, lamps: 34, lift: [0.0, 0.012, 0.018] },
-  { name: 'Pale morning', gleam: 1.25, fog: C(0.4, 0.43, 0.32), top: C(0.2, 0.28, 0.3), sunColor: C(1.0, 0.84, 0.55), sun: 2.4, hemiSky: C(0.75, 0.82, 0.72), hemiGround: C(0.16, 0.17, 0.09), hemi: 1.9, ambient: C(0.55, 0.62, 0.45), see: 62, exposure: 0.86, night: 0.1, shaft: 0.05, lamps: 14, lift: [0.008, 0.01, 0.004] },
-  { name: 'Deep night', gleam: 0.5, fog: C(0.022, 0.044, 0.056), top: C(0.004, 0.009, 0.022), sunColor: C(0.4, 0.55, 1.0), sun: 0.5, hemiSky: C(0.3, 0.45, 0.7), hemiGround: C(0.03, 0.04, 0.03), hemi: 0.8, ambient: C(0.07, 0.12, 0.15), see: 50, exposure: 1.25, night: 1, shaft: 0.22, lamps: 38, lift: [0.0, 0.006, 0.016] },
+  { name: 'Gloaming', haze: 0.085, rays: 0.34, gleam: 0.8, fog: C(0.105, 0.165, 0.15), top: C(0.05, 0.09, 0.12), sunColor: C(0.95, 0.75, 0.55), sun: 1.1, hemiSky: C(0.5, 0.7, 0.68), hemiGround: C(0.09, 0.11, 0.06), hemi: 1.5, ambient: C(0.25, 0.34, 0.3), see: 52, exposure: 1.12, night: 0.55, shaft: 0.15, lamps: 34, lift: [0.0, 0.012, 0.018] },
+  { name: 'Pale morning', haze: 0.035, rays: 0.28, gleam: 1.25, fog: C(0.4, 0.43, 0.32), top: C(0.2, 0.28, 0.3), sunColor: C(1.0, 0.84, 0.55), sun: 2.4, hemiSky: C(0.75, 0.82, 0.72), hemiGround: C(0.16, 0.17, 0.09), hemi: 1.9, ambient: C(0.55, 0.62, 0.45), see: 62, exposure: 0.86, night: 0.1, shaft: 0.05, lamps: 14, lift: [0.008, 0.01, 0.004] },
+  { name: 'Deep night', haze: 0.15, rays: 0.18, gleam: 0.5, fog: C(0.022, 0.044, 0.056), top: C(0.004, 0.009, 0.022), sunColor: C(0.4, 0.55, 1.0), sun: 0.5, hemiSky: C(0.3, 0.45, 0.7), hemiGround: C(0.03, 0.04, 0.03), hemi: 0.8, ambient: C(0.07, 0.12, 0.15), see: 50, exposure: 1.25, night: 1, shaft: 0.22, lamps: 38, lift: [0.0, 0.006, 0.016] },
 ];
 let mood = Math.min(2, Number(store.get('afterlight-mood')) || 0);
 
@@ -97,6 +98,9 @@ function applyMood() {
   hemi.intensity = m.hemi;
   U.sky.value.copy(m.fog).lerp(m.top, 0.25);
   U.night.value = m.night;
+  post.ultra.haze.value = m.haze;
+  post.ultra.sun.colour.copy(m.sunColor);
+  post.ultra.sun.strength = m.rays;
   post.final.exposure.value = m.exposure;
   post.final.lift.value.set(...m.lift);
   if (world) {
@@ -172,6 +176,7 @@ const QUALITY = [
   { name: 'Low', ratio: 0.85, samples: 0, bloom: false, mirror: 0, grass: 0.4, range: 26, leaves: 0.65, lights: 3 },
   { name: 'Medium', ratio: 1.1, samples: 4, bloom: true, mirror: 0.36, grass: 0.65, range: 34, leaves: 0.85, lights: 4 },
   { name: 'High', ratio: 1.5, samples: 4, bloom: true, mirror: 0.5, grass: 1, range: 44, leaves: 1, lights: 5 },
+  { name: 'Ultra', ratio: 2, samples: 4, bloom: true, mirror: 0.85, grass: 1.8, range: 52, leaves: 1, lights: 8, ultra: true },
 ];
 let chosen = store.get('afterlight-quality');
 let quality = chosen === null ? 2 : Number(chosen) || 0;
@@ -182,7 +187,8 @@ function applyQuality() {
   renderer.setPixelRatio(ratio);
   renderer.setSize(innerWidth, innerHeight, false);
   const w = Math.floor(innerWidth * ratio), h = Math.floor(innerHeight * ratio);
-  post.resize(w, h, q.samples, q.bloom);
+  post.resize(w, h, q.samples, q.bloom, Boolean(q.ultra));
+  U.ultra.value = q.ultra ? 1 : 0;
   post.final.strength.value = q.bloom ? 0.55 : 0;
   mirror.target.setSize(Math.max(4, Math.floor(w * (q.mirror || 0.1))), Math.max(4, Math.floor(h * (q.mirror || 0.1))));
   camera.aspect = innerWidth / innerHeight;
@@ -198,7 +204,7 @@ function applyQuality() {
 }
 addEventListener('resize', applyQuality);
 $('quality').onclick = () => {
-  quality = (quality + 2) % 3;
+  quality = (quality + 1) % QUALITY.length;
   chosen = String(quality);
   store.set('afterlight-quality', chosen);
   applyQuality();
@@ -362,6 +368,7 @@ function everySoOften() {
   const near = world.lamps.lamps.filter((l) => l.state !== 2).map((l) => [Math.hypot(l.hx - f.x, l.hz - f.z), l]).sort((a, b) => a[0] - b[0]);
   lampNear = near[0][0];
   const edge = near[q.lights]?.[0] ?? 40;
+  glowing = near.slice(0, GLOWS - 1);
   lampLights.forEach((light, i) => {
     const [d, l] = near[i];
     light.position.set(l.hx, 5.1, l.hz);
@@ -376,6 +383,27 @@ function everySoOften() {
   } else $('title').textContent = Math.max(Math.abs(f.x), Math.abs(f.z)) > EDGE - 3 ? 'The jungle bars the way' : 'The Overgrown District';
   $('sub').textContent = `City ${world.seed}${found.size ? ` · ${found.size} of ${world.towers.entries.length} towers entered` : ''}`;
 }
+
+// what the Ultra fog catches: the nearest street lamps and the robot's eye
+let glowing = [];
+const AMBER = new THREE.Vector3(1.0, 0.6, 0.25), RED = new THREE.Vector3(1.0, 0.08, 0.03);
+function scatterLight() {
+  const { lamps, colours } = post.ultra;
+  for (let i = 0; i < GLOWS - 1; i++) {
+    const at = glowing[i]?.[1];
+    if (!at) { lamps[i].w = 0; continue; }
+    lamps[i].set(at.hx, 5.2, at.hz, lampPower(at) * THREE.MathUtils.clamp((60 - glowing[i][0]) / 15, 0, 1));
+    colours[i].copy(AMBER);
+  }
+  const eye = robot.light;
+  lamps[GLOWS - 1].set(eye.position.x, eye.position.y, eye.position.z, eye.intensity * 0.22);
+  colours[GLOWS - 1].copy(RED);
+}
+const lampPower = (at) => {
+  const reached = THREE.MathUtils.clamp((U.power.value - Math.hypot(at.hx - U.origin.value.x, at.hz - U.origin.value.y) - 20) / 8, 0, 1);
+  const flicker = at.state === 1 ? (Math.sin(clock * 23) * Math.sin(clock * 7.3) > -0.2 ? 1 : 0.15) : 1;
+  return reached * flicker;
+};
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -438,10 +466,9 @@ function frame(now) {
   for (const l of lampLights) {
     const at = l.userData.at;
     if (!at) continue;
-    const reached = THREE.MathUtils.clamp((U.power.value - Math.hypot(at.hx - U.origin.value.x, at.hz - U.origin.value.y) - 20) / 8, 0, 1);
-    const flicker = at.state === 1 ? (Math.sin(clock * 23) * Math.sin(clock * 7.3) > -0.2 ? 1 : 0.15) : 1;
-    l.intensity = MOODS[mood].lamps * reached * flicker * l.userData.k;
+    l.intensity = MOODS[mood].lamps * lampPower(at) * l.userData.k;
   }
+  if (QUALITY[quality].ultra) scatterLight();
   torch.position.copy(camera.position);
   torch.intensity = THREE.MathUtils.damp(torch.intensity, indoors ? 10 : MOODS[mood].night * 0.8, 5, dt);
 
@@ -453,10 +480,10 @@ function frame(now) {
   audio.update(dt, lampNear, powerHere, Boolean(indoors));
 
   frames++;
-  if (QUALITY[quality].mirror && camera.position.y < 14) mirror.render(renderer, scene, camera, world.ground);
+  if (QUALITY[quality].mirror && camera.position.y < (QUALITY[quality].ultra ? 60 : 14)) mirror.render(renderer, scene, camera, world.ground);
   renderer.setRenderTarget(post.target);
   renderer.render(scene, camera);
-  post.render(clock);
+  post.render(clock, camera);
 
   // step the graphics down if this device is struggling (unless you picked a level yourself)
   if (phase === 'play' && chosen === null && world.ready && !document.hidden) {

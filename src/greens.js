@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../vendor/building-generator/src/core/rng.js';
 import { PITCH, BLOCK, EDGE } from './lots.js';
-import { U, NOISE_GLSL, POWER_GLSL, powerUniforms, fogUniforms } from './shared.js';
+import { U, SUN, NOISE_GLSL, POWER_GLSL, powerUniforms, fogUniforms } from './shared.js';
 import { Cards, GREENS, TILE } from './leaf.js';
 import { leafMesh, weathered } from './materials.js';
 
@@ -79,13 +79,13 @@ function clumpGeometry(rng) {
 
 function grassMaterial() {
   const uniforms = fogUniforms();
-  Object.assign(powerUniforms(uniforms), { uPlayer: U.player, trail: U.trail, lampMap: U.lampMap, ambient: { value: new THREE.Color() } });
+  Object.assign(powerUniforms(uniforms), { uPlayer: U.player, trail: U.trail, lampMap: U.lampMap, uUltra: U.ultra, ambient: { value: new THREE.Color() } });
   return new THREE.ShaderMaterial({
     fog: true, side: THREE.DoubleSide, uniforms,
     vertexShader: `
       attribute vec4 spot; attribute float h;
       uniform float uTime; uniform vec3 uPlayer; uniform sampler2D trail, lampMap;
-      varying float vH, vTone, vLamp, vFlat; varying vec2 vXZ;
+      varying float vH, vTone, vLamp, vFlat; varying vec2 vXZ; varying vec3 vAt;
       #include <fog_pars_vertex>
       ${NOISE_GLSL}
       void main(){
@@ -115,13 +115,15 @@ function grassMaterial() {
         vH = h; vTone = noise2(spot.xy * 0.37) + (fract(spot.z * 7.0) - 0.5) * 0.45; vFlat = flat1;
         vLamp = texture2D(lampMap, spot.xy / 256.0 + 0.5).r;
         vXZ = spot.xy;
+        vAt = p;
         vec4 mvPosition = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: `
-      uniform vec3 ambient; varying float vH, vTone, vLamp, vFlat; varying vec2 vXZ;
+      uniform vec3 ambient; uniform float uUltra; varying float vH, vTone, vLamp, vFlat; varying vec2 vXZ; varying vec3 vAt;
       #include <fog_pars_fragment>
+      ${NOISE_GLSL}
       ${POWER_GLSL}
       void main(){
         float tip = clamp(vH, 0.0, 1.0);
@@ -130,6 +132,14 @@ function grassMaterial() {
         c *= 0.16 + tip * tip * 1.15 + tip * 0.2;
         vec3 col = c * (ambient * 1.15 + vec3(1.0, 0.62, 0.22) * vLamp * powered(vXZ, 0.1) * 3.8);
         col += vec3(0.5, 0.62, 0.55) * ambient * pow(tip, 6.0) * 0.07; // beads of water on the tips
+        if (uUltra > 0.5) {
+          vec3 ray = vAt - cameraPosition;
+          float far = length(ray);
+          float through = pow(max(dot(ray / far, normalize(vec3(${SUN.x.toFixed(4)}, 0.0, ${SUN.z.toFixed(4)}))), 0.0), 4.0);
+          col += c * vec3(1.4, 1.3, 0.4) * through * tip * ambient * 2.0;
+          float bead = pow(noise2(vec2(vAt.x + vAt.z, vAt.y) * 75.0), 20.0) * tip * (1.0 - smoothstep(4.0, 16.0, far));
+          col += (ambient * 3.5 + vec3(1.0, 0.65, 0.3) * vLamp * 4.0) * bead;
+        }
         gl_FragColor = vec4(col * (1.0 + vFlat * 0.25), 1.0);
         #include <fog_fragment>
       }`,
@@ -144,13 +154,19 @@ export function makeGrass(root, mask, world) {
   const reach = Math.ceil(EDGE / CHUNK);
   for (let cx = -reach; cx < reach; cx++) for (let cz = -reach; cz < reach; cz++) {
     const spots = [];
-    for (let i = 0; i < 850; i++) {
-      const x = (cx + rng()) * CHUNK, z = (cz + rng()) * CHUNK;
-      const g = mask.grass(x, z);
-      if (g < 0.08 || rng() > g) continue;
-      spots.push(x, z, rng() * 6.283, (0.14 + g * g * 0.42) * rng.range(0.65, 1.35) * (rng() < 0.025 ? 2 : 1));
-    }
+    const sow = (rng, tries) => {
+      for (let i = 0; i < tries; i++) {
+        const x = (cx + rng()) * CHUNK, z = (cz + rng()) * CHUNK;
+        const g = mask.grass(x, z);
+        if (g < 0.08 || rng() > g) continue;
+        spots.push(x, z, rng() * 6.283, (0.14 + g * g * 0.42) * rng.range(0.65, 1.35) * (rng() < 0.025 ? 2 : 1));
+      }
+    };
+    sow(rng, 850);
     if (!spots.length) continue;
+    const base1 = spots.length / 4;
+    // extra blades for Ultra come after, from their own dice, so the city itself does not change
+    sow(makeRng(world, `thick:${cx}:${cz}`), 700);
     const base = clumps[Math.floor(rng() * 3)];
     const g = new THREE.InstancedBufferGeometry();
     g.index = base.index;
@@ -162,7 +178,7 @@ export function makeGrass(root, mask, world) {
     const mesh = new THREE.Mesh(g, material);
     mesh.layers.set(1);
     root.add(mesh);
-    chunks.push({ mesh, g, total: spots.length / 4, x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK });
+    chunks.push({ mesh, g, total: base1, most: spots.length / 4, x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK });
   }
   return {
     uniforms: material.uniforms,
@@ -171,7 +187,7 @@ export function makeGrass(root, mask, world) {
         const d = Math.hypot(c.x - x, c.z - z) - CHUNK * 0.7;
         c.mesh.visible = d < range;
         // thin out with distance; the instances are in random order so any prefix is even
-        c.g.instanceCount = Math.floor(c.total * density * (d < 14 ? 1 : d < 28 ? 0.6 : 0.3));
+        c.g.instanceCount = Math.min(c.most, Math.floor(c.total * density * (d < 14 ? 1 : d < 28 ? 0.6 : 0.3)));
       }
     },
     dispose() { chunks.forEach((c) => c.g.dispose()); material.dispose(); },

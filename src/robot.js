@@ -361,6 +361,7 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple }) {
 
   return {
     pos,
+    light,
     get ready() { return Boolean(mixer); },
     get doing() { return mood; },
     reset(world) {
