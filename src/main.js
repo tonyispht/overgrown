@@ -392,6 +392,7 @@ canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   audio.start();
   try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
+  if (e.pointerType === 'mouse' && playingNow() && !locked()) { try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* the browser said no; the plain drag still looks around */ } }
   if (e.pointerType !== 'mouse' && e.clientX < innerWidth * 0.45 && !stick) {
     stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
     pad.style.display = 'block';
@@ -401,7 +402,14 @@ canvas.addEventListener('pointerdown', (e) => {
     pad.classList.remove('running');
   } else if (!look) look = { id: e.pointerId, x: e.clientX, y: e.clientY };
 });
+const locked = () => document.pointerLockElement === canvas; // desktop: the mouse is captured and looks freely
+document.addEventListener('mousemove', (e) => {
+  if (!locked() || !playingNow()) return;
+  yaw -= e.movementX * 0.0022;
+  pitch = Math.max(-1.45, Math.min(1.45, pitch - e.movementY * 0.0022));
+});
 canvas.addEventListener('pointermove', (e) => {
+  if (locked() && e.pointerType === 'mouse') return;
   if (stick?.id === e.pointerId) {
     let dx = (e.clientX - stick.x) / 55, dy = (e.clientY - stick.y) / 55;
     const l = Math.hypot(dx, dy);
@@ -558,6 +566,7 @@ function frame(now) {
   }
 
   const playing = phase === 'play' && menu.hidden && !modal;
+  if (!playing && document.pointerLockElement) document.exitPointerLock(); // menus and the pin pad need the cursor back
   const key = (...c) => (c.some((k) => keys.has(k)) ? 1 : 0);
   let fwd = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown');
   let side = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
