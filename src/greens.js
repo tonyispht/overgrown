@@ -314,6 +314,18 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
     parked.push(car);
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     for (const k of [-1.35, 0, 1.35]) colliders.push({ x: x + sin * k, z: z + cos * k, r: 0.95, h: 1.4 });
+    // vines that have crept up the body, in a few clumps, and over the roof
+    for (let c = 0; c < 4; c++) {
+      const side = rng() < 0.5 ? -1 : 1, on0 = rng.range(-1.8, 1.8), reach = rng.range(0.5, 1.3);
+      for (let j = 0; j < 13; j++) {
+        const on = on0 + rng.range(-0.9, 0.9), out = side * rng.range(0.7, 0.98), h = rng.range(0.15, 0.3 + reach);
+        leaf(x + cos * out + sin * on, h, z - sin * out + cos * on, cos * side, rng.range(0.2, 0.9), -sin * side, rng.range(0.5, 0.95), TILE.ivy, 0.95, 0.1);
+      }
+    }
+    for (let j = 0; j < 14; j++) {
+      const out = rng.range(-0.55, 0.55), on = rng.range(-1.5, 1.4);
+      leaf(x + cos * out + sin * on, rng.range(1.12, 1.4), z - sin * out + cos * on, rng.range(-0.4, 0.4), 1, rng.range(-0.4, 0.4), rng.range(0.5, 0.9), TILE.ivy, 0.9, 0.1);
+    }
     // weeds crowding the sills
     for (let j = 0; j < 12; j++) {
       const side = rng() < 0.5 ? -1 : 1, out = side * rng.range(0.9, 1.2), on = rng.range(-2.2, 2.2);
@@ -321,9 +333,8 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
     }
   }
 
-  // motorcycles on their stands: one by where you start, the rest along the pavements
+  // the one motorcycle on its stand, by where you start
   const bikes = [];
-  const dice = makeRng(world, 'bikes');
   const stand = (x, z, yaw) => {
     const bike = new THREE.Mesh(wrecks.bike.far, wrecks.bike.material);
     bike.position.set(x, -0.03, z);
@@ -335,12 +346,6 @@ export function makeScatter(root, mask, world, lots, leaves, wrecks) {
     for (const k of [-0.65, 0, 0.65]) colliders.push({ x: x + Math.sin(yaw) * k, z: z + Math.cos(yaw) * k, r: 0.42, h: 1.2 });
   };
   stand(PITCH / 2 - 2.6, 7.5, 2.35);
-  for (let i = 0; i < 400 && bikes.length < 7; i++) {
-    const along = dice.range(-EDGE + 6, EDGE - 6), street = (dice.int(0, 3) - 1.5) * PITCH, side = street + (dice() < 0.5 ? -5.6 : 5.6);
-    const ns = dice() < 0.5, x = ns ? side : along, z = ns ? along : side;
-    if (inLot(x, z, 1.6) || colliders.some((c) => Math.hypot(c.x - x, c.z - z) < 2.5) || bikes.some((b) => Math.hypot(b.position.x - x, b.position.z - z) < 30)) continue;
-    stand(x, z, (ns ? 0 : Math.PI / 2) + dice.range(-0.9, 0.9));
-  }
 
   const rockShape = new THREE.DodecahedronGeometry(0.6, 0);
   const rocks = new THREE.InstancedMesh(rockShape, weathered(new THREE.MeshLambertMaterial({ color: '#77766a', flatShading: true }), '0.0'), rubble.length);

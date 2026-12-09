@@ -455,7 +455,11 @@ function frame(now) {
     world.towers.block(f);
     bump(f);
     // pushing forward into a wall of ivy grabs it
-    if (playing && fwd > 0 && speed > 0 && Math.hypot(f.x - ox, f.z - oz) < speed * dt * 0.4) climber.tryGrab(f, -sin, -cos, player, world.towers.bodies());
+    if (playing && fwd > 0 && speed > 0) {
+      const bodies = world.towers.bodies(), blocked = Math.hypot(f.x - ox, f.z - oz) < speed * dt * 0.4;
+      if (blocked && climber.tryGrab(f, -sin, -cos, player, bodies)) { /* hanging on the wall */ }
+      else if ((blocked || climber.atEdge(f, -sin, -cos, bodies)) && climber.tryDescend(f, -sin, -cos, player, bodies)) yaw = Math.atan2(climber.nx, climber.nz); // swung over the edge: now facing the wall
+    }
   }
   const moved = Math.hypot(f.x - ox, f.z - oz);
   const mx = dt ? (f.x - ox) / dt : 0, mz = dt ? (f.z - oz) / dt : 0;

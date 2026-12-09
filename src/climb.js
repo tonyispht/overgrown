@@ -55,6 +55,7 @@ export class Climber {
     this.grid = grid;
     this.on = false;
     this.nx = 0; this.nz = 0;   // outward wall normal (from wall toward you)
+    this.latch = false;
     this.mantle = 0;            // > 0 while hauling over the top
     this.pulled = 0;
     this.idle = 0;
@@ -62,7 +63,7 @@ export class Climber {
     this.cool = 0;              // brief lockout after letting go
   }
 
-  reset() { this.on = false; this.mantle = 0; this.lean = 0; this.idle = 0; this.cool = 0; }
+  reset() { this.latch = false; this.on = false; this.mantle = 0; this.lean = 0; this.idle = 0; this.cool = 0; }
 
   /** Ivy within reach of the body at feet position f, looking along (dx, dz). Returns [nx, nz] or null. */
   probe(f, dx, dz) {
@@ -91,6 +92,41 @@ export class Climber {
     return true;
   }
 
+  /** True when there is no floor half a metre ahead (and we are well off the street): a roof or ledge edge. */
+  atEdge(f, fdx, fdz, bodies) {
+    return f.y > 2 && !hits(bodies, f.x + fdx * 0.5, f.y - 0.15, f.z + fdz * 0.5);
+  }
+
+  /** From the top: standing at a wall edge pushing outward with ivy hanging below, swing over and hang on. */
+  tryDescend(f, fdx, fdz, player, bodies) {
+    if (this.on || this.cool > 0 || !player.onFloor) return false;
+    if (hits(bodies, f.x, f.y + 1.2, f.z)) return false; // roofed over: you're indoors, not at an edge
+    for (const d of [0.5, 0.8, 1.1, 1.5, 2.0]) for (const h of [-0.6, -1.3, -2.2, -3.2]) {
+      const c = this.grid.at(f.x + fdx * d, f.y + h, f.z + fdz * d);
+      if (!c) continue;
+      const l = Math.hypot(c[0], c[1]);
+      const n = l < 1e-3 ? [-fdx, -fdz] : [c[0] / l, c[1] / l];
+      if (n[0] * fdx + n[1] * fdz < 0.25) continue; // ivy on a different face of the building
+      // find a spot just outside the wall below the edge: back out of the wall if inside it, then press in until touching
+      const y = f.y - 1.4;
+      let x = f.x + fdx * d, z = f.z + fdz * d, ok = false;
+      for (let i = 0; i < 24 && hits(bodies, x, y, z); i++) { x += n[0] * 0.05; z += n[1] * 0.05; }
+      if (hits(bodies, x, y, z)) continue;
+      for (let i = 0; i < 40; i++) {
+        if (hits(bodies, x - n[0] * 0.05, y, z - n[1] * 0.05)) { ok = true; break; }
+        x -= n[0] * 0.05; z -= n[1] * 0.05;
+      }
+      if (!ok) continue;
+      f.x = x; f.y = y; f.z = z;
+      this.nx = n[0]; this.nz = n[1];
+      this.on = true; this.mantle = 0; this.pulled = 0; this.idle = 0; this.lean = 0; this.lost = 0;
+      this.latch = true; // you were pushing forward to get here: don't climb straight back up until you let go
+      player.vy = 0; player.onFloor = false;
+      return true;
+    }
+    return false;
+  }
+
   release(player) {
     this.on = false; this.mantle = 0; this.lean = 0; this.cool = 0.5;
     player.vy = 0;
@@ -101,6 +137,7 @@ export class Climber {
     this.cool = Math.max(0, this.cool - dt);
     if (!this.on) return;
     player.vy = 0; player.onFloor = false;
+    if (this.latch) { if (up > 0) up = 0; else this.latch = false; }
 
     if (this.mantle > 0) { this.haul(dt, f, player, bodies); return; }
 
