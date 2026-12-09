@@ -12,7 +12,7 @@ Tonight the power came back on.
 - Wrecked cars in many colours (faded and ivy-draped), and a single motorcycle on its stand
 - Security cameras on a few tower corners that sweep the intersections, follow you when you walk into view, and blink a red recording light
 - Interior partition walls: a corridor and rooms with doorways on every floor of every standing tower; windows turn clear from the inside
-- A locked security HQ: a pin pad beside its door, a different 4-digit code in every city (written on a note taped to a lamp post), and inside a command centre whose monitors show live views from the cameras outside, plus a fourth feed from inside the prison cell block (`src/prison.js`; every cell door is shut and locked)
+- A locked security HQ: a pin pad beside its door, a different 4-digit code in every city (written on a note taped to a lamp post), and inside a command centre whose monitors show live views from the cameras outside, plus a fourth feed from inside the prison cell block (`src/prison.js`; every cell door is shut and locked), where a creepy doctor stands about and walks the corridor past the cell doors
 - Climb the ivy up tower walls to the rooftops, and back down again
 - Four graphics levels; Ultra adds light scattering in the fog, sun rays, contact shading and thicker wet grass
 - Touch: left thumb moves (a little push walks, all the way runs), right thumb looks

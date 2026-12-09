@@ -60,3 +60,10 @@ Changes: textures compressed to webp, normal map dropped, each prop re-centred a
 Author and licence: **not recorded yet. Fill in before publishing.**
 
 Changes: made by `prepare-prison.mjs`: every node baked into world space, the floor moved to y = 0, all 16 cell doors swung shut, textures compressed to webp, normal maps dropped. Locks, lights and collision are added in code.
+
+# doctor.glb
+
+"The Doctor/Torturer - animated", a rigged character with Idle and Walk With Case animations, supplied by the project owner.
+Author and licence: **not recorded yet. Fill in before publishing.**
+
+Changes: made by `prepare-doctor.mjs`: textures repacked as 1024 px webp, normal maps dropped, T-Pose clip removed.

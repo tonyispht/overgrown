@@ -481,6 +481,8 @@ function imprison() {
   if (jail || !prison.cells.length) return;
   const cell = prison.pickCell(), at = prison.spawn(cell);
   jail = { cell, since: 0, sleeping: false };
+  prison.cell = cell;
+  prison.doc.state = 'stand'; prison.doc.t = 4;
   audio.jail();
   hqui.close();
   keys.clear(); stick = null; look = null;
@@ -503,6 +505,7 @@ function sleep() {
   say('You lie down and sleep…');
   setTimeout(() => {
     jail = null;
+    prison.cell = null;
     document.body.classList.remove('jailed');
     player.feet.set(PITCH / 2, 0, 14);
     player.vy = 0;
@@ -528,6 +531,7 @@ function jailFrame(dt, vx, vz) {
   U.player.value.copy(f);
   prison.torch.position.copy(camera.position);
   prison.torch.intensity = 1.1;
+  prison.tick(clock);
   audio.update(dt, 99, 0, true);
   const ready = jail.since >= SLEEPY && !jail.sleeping && prison.atBed(jail.cell, f);
   hqui.prompt(playingNow() && ready ? 'bed' : null, 'Sleep in the bed  [E]');

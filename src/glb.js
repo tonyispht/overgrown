@@ -17,7 +17,7 @@ export function parseGLB(bytes) {
       return texture;
     },
   }));
-  return loader.parseAsync(bytes.slice().buffer, '').then((g) => g.scene);
+  return loader.parseAsync(bytes.slice().buffer, '').then((g) => { g.scene.animations = g.animations; return g.scene; });
 }
 
 /** Every mesh of a parsed scene with its world transform baked into a copy of the geometry, in file order. */
