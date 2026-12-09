@@ -14,6 +14,7 @@ export const U = {
   lampMap: { value: null },
   trail: { value: null },
   ultra: { value: 0 },
+  inside: { value: new THREE.Vector4() }, // world rectangle (x0, z0, x1, z1) of the tower you are in, so its windows turn clear
 };
 
 export const POWER_GLSL = `

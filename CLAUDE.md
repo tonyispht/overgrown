@@ -17,6 +17,7 @@ The game starts in Deep night so the lights coming on look good. A button cycles
 - `page.html`: HTML/CSS shell. `build.mjs` bundles everything into index.html with esbuild.
 - `src/`: main.js (renderer, moods, intro story, power-on, game loop, HUD), shared.js (uniforms U, SUN, fog, noise/power GLSL), lights.js (street lamps, skyline, cranes), towers.js, lots.js (seeded layout), ground.js, greens.js and flora.js (ivy, grass), life.js (birds, air), robot.js, wrecks.js (cars, bikes), climb.js (ivy climbing and rooftop descent), cameras.js (security cameras on tower corners; placement is `placeCameras` in lots.js), hq.js (locked security HQ: door slab, pin pad, per-city code, lamp-post note, command-centre interior; `placeHQ` in lots.js picks the tower), feeds.js (live camera feeds drawn to render targets for the monitors), secureRoom.js (PLACEHOLDER scene for the fourth feed; replace when the real room exists), hqui.js (keypad and note UI), solids.js (props you cannot walk through), materials.js, post.js and ultra.js (post effects), audio.js, worker.js
 - `vendor/building-generator/`: the user's Building Generator, copied in. `assets/`: models and credits.
+- `src/rooms.js` (partition walls: corridor plus rooms on every floor, built in `src/tower.js` with the generator output) and `src/tower.js`.
 - `test/walk-test.mjs`: a robot walks into and climbs every tower (`npm test`). `test/climb-test.mjs`: a robot climbs ivy to the roof and back down (`npm run test:climb`).
 
 ## Key details

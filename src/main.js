@@ -428,6 +428,7 @@ function everySoOften() {
   world.grass.update(f.x, f.z, q.range, q.grass);
   world.scatter.focus(f.x, f.z, [14, 22, 30, 45][quality]);
   indoors = world.towers.inside(f.x, f.z);
+  if (indoors) { const l = indoors.lot; U.inside.value.set(l.x - l.w / 2 - 0.7, l.z - l.d / 2 - 0.7, l.x + l.w / 2 + 0.7, l.z + l.d / 2 + 0.7); } else U.inside.value.set(0, 0, 0, 0);
   const near = world.lamps.lamps.filter((l) => l.state !== 2).map((l) => [Math.hypot(l.hx - f.x, l.hz - f.z), l]).sort((a, b) => a[0] - b[0]);
   lampNear = near[0][0];
   const edge = near[q.lights]?.[0] ?? 40;

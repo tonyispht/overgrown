@@ -1,5 +1,5 @@
 // Builds towers off the main thread: detailed walkable ones up close, light shells with their ivy.
-import { buildFull } from '../vendor/building-generator/city/builder.js';
+import { buildTower } from './tower.js';
 import { gridData } from '../vendor/building-generator/city/collision.js';
 import { generateShell, disposeBuilding } from '../vendor/building-generator/src/core/index.js';
 import { texturePixels, TILE_METRES } from '../vendor/building-generator/src/core/textures.js';
@@ -35,6 +35,6 @@ export function run(kind, lot) {
     return out;
   }
   if (kind === 'shell') return shellOf(lot.config, lot.seed, lot.lush, [lot.cam, ...(lot.clear || [])].filter(Boolean));
-  const { meshes, collision } = buildFull(lot.config);
+  const { meshes, collision } = buildTower(lot);
   return { meshes, collision, grid: gridData(collision) };
 }

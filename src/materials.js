@@ -15,9 +15,10 @@ export function weathered(material, kindExpr) {
   material.onBeforeCompile = (shader) => {
     powerUniforms(shader.uniforms);
     shader.uniforms.uSky = U.sky;
+    shader.uniforms.uInside = U.inside;
     const attr = kindExpr === 'glow' ? 'attribute float glow; varying float vKind;\n' : '';
     shader.vertexShader = attr + 'varying vec3 vWorld, vWorldN;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>${WORLD_VERT}${attr ? '\n vKind = glow;' : ''}`);
-    shader.fragmentShader = `${attr ? 'varying float vKind;' : ''} varying vec3 vWorld, vWorldN; uniform vec3 uSky;\n${NOISE_GLSL}\n${POWER_GLSL}\n` + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    shader.fragmentShader = `${attr ? 'varying float vKind;' : ''} varying vec3 vWorld, vWorldN; uniform vec3 uSky; uniform vec4 uInside;\n${NOISE_GLSL}\n${POWER_GLSL}\n` + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     {
       float kind = ${attr ? 'floor(vKind + 0.5)' : kindExpr};
       vec2 face = vec2(vWorld.x + vWorld.z, vWorld.y);
@@ -48,6 +49,8 @@ export function weathered(material, kindExpr) {
         float fres = pow(1.0 - abs(dot(normalize(cameraPosition - vWorld), vWorldN)), 2.0);
         float smear = 0.4 + 0.9 * noise2(face * vec2(0.5, 0.22));
         totalEmissiveRadiance += uSky * (0.03 + fres * 0.38) * smear;
+        // seen from inside the building the pane is clear glass: you can see out
+        if (uInside.z > uInside.x && vWorld.x > uInside.x && vWorld.x < uInside.z && vWorld.z > uInside.y && vWorld.z < uInside.w) { diffuseColor.a *= 0.03; totalEmissiveRadiance *= 0.05; }
       }
     }`);
   };

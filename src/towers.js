@@ -138,6 +138,7 @@ export class Towers {
       const kind = mat.slot === 'glassLit' ? '1.0' : mat.slot === 'glow' ? '2.0' : mat.slot === 'glass' ? '3.0' : '0.0';
       m = new THREE.MeshLambertMaterial({ color: mat.color, vertexColors, map: mat.map ? this.textures[mat.map] : null });
       if (mat.double) m.side = THREE.DoubleSide;
+      if (mat.slot === 'glassLit') { m.transparent = true; m.depthWrite = false; } // clear from inside, see materials.js
       if (mat.opacity < 1) { m.transparent = true; m.opacity = 0.45; m.depthWrite = false; }
       if (mat.slot === 'glow') m.color.setHex(mat.emissive || mat.color);
       this.materials.set(key, weathered(m, kind));

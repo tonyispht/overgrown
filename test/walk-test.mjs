@@ -1,6 +1,6 @@
 // A robot walks in each front door and climbs the stairs of every tower in a few cities.
 import { makeLots } from '../src/lots.js';
-import { buildFull } from '../vendor/building-generator/city/builder.js';
+import { buildTower as buildFull } from '../src/tower.js';
 import { Player, makeOctree } from '../vendor/building-generator/city/player.js';
 
 const stats = { built: 0, doorFail: [], noStair: 0, climbFail: [], damagedSkipped: 0, floors: 0 };
@@ -14,7 +14,7 @@ function walk(p, body, tx, tz, limit = 12) {
 }
 for (const seed of [2371, 88]) for (const lot of makeLots(seed)) {
   if (lot.park) continue;
-  const { collision, plan } = buildFull(lot.config);
+  const { collision, plan } = buildFull(lot);
   stats.built++;
   const body = { x: 0, z: 0, turn: 1, tree: makeOctree(collision), reach: 60 };
   const tag = `${seed} ${lot.key} ${lot.config.footprint.shape} ${lot.config.floors.count}fl`;
