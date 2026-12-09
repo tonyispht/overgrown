@@ -64,7 +64,7 @@ export function makePrison(environment) {
     return c ? { y: c.floor, z: c.door.z - c.side * 1.15 } : { y: 0, z: layout.cells[0].door.z + 1.2 };
   }
   function advance(now) {
-    const dt = Math.min(0.1, Math.max(0, now - doc.last));
+    const dt = Math.min(0.25, Math.max(0, now - doc.last));
     doc.last = now;
     if (!doc.root || !dt) return;
     const L = lane();
@@ -74,7 +74,7 @@ export function makePrison(environment) {
       doc.z += (L.z * 0.6 - doc.z) * Math.min(1, dt * 2);
       const face = (api.cell ? api.cell.side < 0 : true) ? Math.PI : 0; // stands looking into the cells
       doc.yaw += Math.atan2(Math.sin(face - doc.yaw), Math.cos(face - doc.yaw)) * Math.min(1, dt * 2);
-      if (doc.t <= 0) { doc.state = 'walk'; doc.walk.reset().fadeIn(0.5).play(); doc.idle.fadeOut(0.5); }
+      if (doc.t <= 0) { doc.state = 'walk'; doc.walk.reset().setEffectiveWeight(1).fadeIn(0.5).play(); doc.idle.fadeOut(0.5); }
     } else {
       const dx = Math.sign(doc.goal - doc.x);
       doc.z += (L.z - doc.z) * Math.min(1, dt * 1.5);
@@ -84,7 +84,7 @@ export function makePrison(environment) {
       if ((doc.goal - doc.x) * dx <= 0) { // arrived: stand a while, then go back
         doc.state = 'stand'; doc.t = 7 + Math.random() * 5;
         doc.goal = doc.goal > 0 ? STROLL[0] : STROLL[1];
-        doc.idle.reset().fadeIn(0.5).play(); doc.walk.fadeOut(0.5);
+        doc.idle.reset().setEffectiveWeight(1).fadeIn(0.5).play(); doc.walk.fadeOut(0.5);
       }
     }
     doc.root.position.set(doc.x, doc.y, doc.z);

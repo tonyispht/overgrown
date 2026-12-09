@@ -645,6 +645,7 @@ function frame(now) {
 
   trail.update(dt, f, mx, mz);
   robot.watch(world.cameras.list.some((c) => c.seen > 0), phase === 'play');
+  if (phase === 'play') prison.tick(clock); // the doctor keeps walking whether or not a monitor is drawn this frame
   robot.update(menu.hidden ? dt : 0, U.player.value, camera, MOODS[mood].gleam);
   world.birds.update(dt, clock, U.player.value, () => phase === 'play' && audio.flush());
   world.air.update(dt, clock, U.player.value, Boolean(indoors), mistColour.copy(MOODS[mood].fog).multiplyScalar(1.5));
