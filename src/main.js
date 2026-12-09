@@ -10,13 +10,14 @@ import { makeBirds, makeAir } from './life.js';
 import { makeAudio } from './audio.js';
 import { makeRobot, surroundings } from './robot.js';
 import { makeWrecks } from './wrecks.js';
+import { makeProps } from './props.js';
 import { makePost } from './post.js';
 import { GLOWS } from './ultra.js';
 import { Player, EYE } from '../vendor/building-generator/city/player.js';
 import { Climber } from './climb.js';
 import { Cameras, gleamCameras } from './cameras.js';
 import { Feeds } from './feeds.js';
-import { makeSecureRoom } from './secureRoom.js';
+import { makePrison } from './prison.js';
 import { HQ } from './hq.js';
 import { makeHQUI } from './hqui.js';
 import { Solids } from './solids.js';
@@ -91,14 +92,16 @@ const atlas = leafAtlas(), dot = softDot(), leaves = leafMaterial(atlas);
 const jobs = new Jobs(), post = makePost(renderer), mirror = makeMirror(), audio = makeAudio(), trail = makeTrail();
 const skyEnv = surroundings(renderer);
 const wrecks = makeWrecks(skyEnv);
-const feeds = new Feeds(makeSecureRoom()); // live camera pictures for the command centre's monitors
+const prison = makePrison(skyEnv); // where the sphere bot takes you; its fourth camera feed shows in the command centre
+const feeds = new Feeds(prison); // live camera pictures for the command centre's monitors
 let modal = false; // the pin pad or a note is up
-const hqui = makeHQUI({ hq: () => world && world.hq, setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } } });
+const hqui = makeHQUI({ hq: () => world && world.hq, bed: () => sleep(), setModal: (v) => { modal = v; if (v) { keys.clear(); stick = null; look = null; $('pad').style.display = 'none'; } } });
 let ripples = 0;
 const robot = makeRobot(scene, renderer, dot, {
   sound: (kind, at) => phase === 'play' && audio.robot(kind, camera.position.distanceTo(at)),
   stamp: (at, vx, vz, radius) => trail.press(at, vx, vz, radius),
   ripple: (x, z) => { if (world.mask.puddle(x, z) > 0.42) world.ground.uniforms.ripples.value[ripples++ % 12].set(x, z, clock); },
+  caught: () => imprison(),
 });
 
 function applyMood() {
@@ -114,6 +117,7 @@ function applyMood() {
   U.sky.value.copy(m.fog).lerp(m.top, 0.25);
   U.night.value = m.night;
   wrecks.gleam(m.gleam);
+  world?.props?.gleam(m.gleam);
   gleamCameras(m.gleam);
   post.ultra.haze.value = m.haze;
   post.ultra.sun.colour.copy(m.sunColor);
@@ -139,7 +143,7 @@ function build(seed) {
     jobs.clear();
     scene.remove(world.root);
     world.hq?.dispose();
-    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'skyline', 'birds', 'air']) world[k].dispose();
+    for (const k of ['towers', 'cameras', 'grass', 'scatter', 'lamps', 'props', 'skyline', 'birds', 'air']) world[k].dispose();
     world.mask.texture.dispose();
     world.ground.mesh.geometry.dispose();
     world.ground.mesh.material.dispose();
@@ -149,6 +153,7 @@ function build(seed) {
   const lots = makeLots(seed);
   const mask = makeMask(seed, lots);
   const lamps = makeLamps(root, seed, dot);
+  const props = makeProps(root, seed, lamps.lamps, skyEnv, dot);
   const ground = makeGround(mask);
   root.add(ground.mesh);
   const scatter = makeScatter(root, mask, seed, lots, leaves, wrecks);
@@ -164,12 +169,12 @@ function build(seed) {
   const hqEntry = hqLot ? towers.entries.find((e) => e.lot === hqLot) : null;
   // upright things you bump into, filed by 8 m cell
   const cells = new Map();
-  for (const c of [...scatter.colliders, ...lamps.colliders]) {
+  for (const c of [...scatter.colliders, ...lamps.colliders, ...props.colliders]) {
     const key = `${Math.floor(c.x / 8)}:${Math.floor(c.z / 8)}`;
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(c);
   }
-  world = { seed, root, lots, mask, lamps, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, ready: false };
+  world = { seed, root, lots, mask, lamps, props, ground, scatter, grass, skyline, birds, air, towers, cameras, solids, hq, hqEntry, cells, ready: false };
   robot.reset(world);
   climber.grid = towers.ivy;
   climber.reset();
@@ -469,6 +474,70 @@ const lampPower = (at) => {
   return reached * flicker;
 };
 
+// ---- the prison: caught by the sphere bot, you wake in a locked cell and can only sleep your way out ----
+const SLEEPY = 14; // seconds before you are tired enough to sleep
+let jail = null, blackout = 0, blackoutTo = 0;
+function imprison() {
+  if (jail || !prison.cells.length) return;
+  const cell = prison.pickCell(), at = prison.spawn(cell);
+  jail = { cell, since: 0, sleeping: false };
+  audio.jail();
+  hqui.close();
+  keys.clear(); stick = null; look = null;
+  $('pad').style.display = 'none';
+  climber.reset();
+  player.feet.set(at.x, at.y, at.z);
+  player.vy = 0;
+  yaw = at.yaw; pitch = 0.04;
+  post.ultra.haze.value = 0; post.ultra.sun.strength = 0;
+  blackout = 1; blackoutTo = 0;
+  document.body.classList.add('jailed');
+  say('The door slams. The lock clicks.', 'Every door in here is locked. Find the bed and sleep.');
+}
+function sleep() {
+  if (!jail || jail.sleeping || jail.since < SLEEPY || !prison.atBed(jail.cell, player.feet)) return;
+  jail.sleeping = true;
+  hqui.prompt(null);
+  audio.sleep();
+  blackoutTo = 1;
+  say('You lie down and sleep…');
+  setTimeout(() => {
+    jail = null;
+    document.body.classList.remove('jailed');
+    player.feet.set(PITCH / 2, 0, 14);
+    player.vy = 0;
+    yaw = 0; pitch = 0.12;
+    robot.reset(world); // it is dormant again, back where it started
+    applyMood();
+    blackoutTo = 0;
+    say('You wake on the street.', 'Somewhere a ball of steel is sleeping. Keep out of the cameras.');
+  }, 3400);
+}
+/** One frame inside the prison: walk about the cell block with its own collision, watch for the bed. */
+function jailFrame(dt, vx, vz) {
+  const f = player.feet, ox = f.x, oz = f.z;
+  jail.since += dt;
+  if (!jail.sleeping && prison.body) player.step(dt, vx, vz, [prison.body]);
+  const moved = Math.hypot(f.x - ox, f.z - oz);
+  bob += moved * Math.PI / 1.5;
+  bobAmp = THREE.MathUtils.damp(bobAmp, Math.min(1.25, (dt ? moved / dt : 0) / 4.2), 9, dt);
+  eye = THREE.MathUtils.damp(eye, f.y + EYE, 18, dt);
+  if (Math.abs(eye - f.y - EYE) > 0.6) eye = f.y + EYE;
+  camera.position.set(f.x, eye - Math.abs(Math.sin(bob)) * 0.06 * bobAmp, f.z);
+  camera.rotation.set(pitch, yaw, 0);
+  U.player.value.copy(f);
+  prison.torch.position.copy(camera.position);
+  prison.torch.intensity = 1.1;
+  audio.update(dt, 99, 0, true);
+  const ready = jail.since >= SLEEPY && !jail.sleeping && prison.atBed(jail.cell, f);
+  hqui.prompt(playingNow() && ready ? 'bed' : null, 'Sleep in the bed  [E]');
+  if (jail.since > SLEEPY && jail.since < SLEEPY + dt + 0.05) say('You are tired now.', 'The bed is right there.');
+  renderer.setRenderTarget(post.target);
+  renderer.render(prison.scene, camera);
+  post.render(clock, camera);
+}
+const playingNow = () => phase === 'play' && menu.hidden && !modal;
+
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
@@ -476,6 +545,8 @@ function frame(now) {
   last = now;
   clock += dt;
   U.time.value = clock;
+  blackout = THREE.MathUtils.damp(blackout, blackoutTo, 2.6, real);
+  post.final.fade.value = 1 - blackout;
   if (powerAt !== null && clock > powerAt) {
     if (!frame.surged) { audio.surge(); frame.surged = true; U.power.value = 0; }
     U.power.value += dt * 24;
@@ -496,6 +567,7 @@ function frame(now) {
   if (!playing || !len) speed = 0;
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
   const vx = (-sin * fwd + cos * side) * speed, vz = (-cos * fwd - sin * side) * speed;
+  if (jail) { jailFrame(dt, vx, vz); return; }
   const f = player.feet, ox = f.x, oz = f.z, oy = f.y;
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   if (!playing) climber.reset();
@@ -568,6 +640,7 @@ function frame(now) {
   torch.intensity = THREE.MathUtils.damp(torch.intensity, indoors ? 10 : MOODS[mood].night * 0.8, 5, dt);
 
   trail.update(dt, f, mx, mz);
+  robot.watch(world.cameras.list.some((c) => c.seen > 0), phase === 'play');
   robot.update(menu.hidden ? dt : 0, U.player.value, camera, MOODS[mood].gleam);
   world.birds.update(dt, clock, U.player.value, () => phase === 'play' && audio.flush());
   world.air.update(dt, clock, U.player.value, Boolean(indoors), mistColour.copy(MOODS[mood].fog).multiplyScalar(1.5));
@@ -598,7 +671,7 @@ build(Number(fromLink?.[1] || store.get('afterlight-seed')) || 2371);
 requestAnimationFrame(frame);
 
 window.__game = {
-  get world() { return world; }, player, renderer, U, robot, feeds,
+  get world() { return world; }, player, renderer, U, robot, feeds, prison, imprison, sleep, get jail() { return jail; }, get camera() { return camera; },
   bikes() { return world.root.children.filter((o) => o.material === wrecks.bike.material).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
   cars() { return world.root.children.filter((o) => o.geometry === wrecks.near || o.geometry === wrecks.far).map((o) => [o.position.x, o.position.z, o.rotation.y]); },
   look(y, p) { yaw = y; pitch = p; },

@@ -46,3 +46,17 @@ Changes: repacked as one GLB, lens picture dropped (the game gives the lens its 
 License: [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/): credit the author.
 
 Changes: repacked as one GLB with the textures compressed to webp, scaled and mounted on a wall plate in code.
+
+# street-props.glb
+
+"Street and city props (dumpster, traffic light)", a low poly metal street props pack supplied by the project owner.
+Author and licence: **not recorded yet. Fill in before publishing.**
+
+Changes: textures compressed to webp, normal map dropped, each prop re-centred and instanced in code; the traffic-light lamps and the street-name plates are drawn by the game.
+
+# prison.glb (+ prison.json)
+
+"Prison game environment concept", a two-storey cell block supplied by the project owner.
+Author and licence: **not recorded yet. Fill in before publishing.**
+
+Changes: made by `prepare-prison.mjs`: every node baked into world space, the floor moved to y = 0, all 16 cell doors swung shut, textures compressed to webp, normal maps dropped. Locks, lights and collision are added in code.

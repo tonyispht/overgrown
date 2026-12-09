@@ -7,11 +7,12 @@ Tonight the power came back on.
 
 - A seeded procedural district of tall towers you can walk into and climb
 - Ivy, vines and tall grass that parts as you move, birds, thick fog, wet reflective streets
-- A sphere bot that wakes with the grid and wanders the city, searching
+- A dormant sphere bot: a security camera that sees you, or touching it, makes it glow and sound its alarm, then it rolls after you. Run and hide and it times out and sleeps again. If it reaches you, you wake in a locked cell of the prison and can only get out by sleeping in the bed
+- Street furniture at the kerbs (dumpsters, bins, hydrants, stop signs), a unique set of street names per city on the street-name posts, and traffic lights that are mostly dead, a few still cycling, blinking amber or flickering
 - Wrecked cars in many colours (faded and ivy-draped), and a single motorcycle on its stand
 - Security cameras on a few tower corners that sweep the intersections, follow you when you walk into view, and blink a red recording light
 - Interior partition walls: a corridor and rooms with doorways on every floor of every standing tower; windows turn clear from the inside
-- A locked security HQ: a pin pad beside its door, a different 4-digit code in every city (written on a note taped to a lamp post), and inside a command centre whose monitors show live views from the cameras outside, plus a placeholder feed for a secure room still to be built (`src/secureRoom.js`)
+- A locked security HQ: a pin pad beside its door, a different 4-digit code in every city (written on a note taped to a lamp post), and inside a command centre whose monitors show live views from the cameras outside, plus a fourth feed from inside the prison cell block (`src/prison.js`; every cell door is shut and locked)
 - Climb the ivy up tower walls to the rooftops, and back down again
 - Four graphics levels; Ultra adds light scattering in the fog, sun rays, contact shading and thicker wet grass
 - Touch: left thumb moves (a little push walks, all the way runs), right thumb looks
@@ -34,4 +35,5 @@ npm test        # walks into every tower and climbs it
 - Motorcycle: "Motorcycle" by Vlad, CC BY 4.0
 - Security camera: "Security Camera" by Bryan, CC BY 4.0
 - Pin pad: "Security Pin Pad" by KurtSteiner, CC BY 4.0
+- Street props (dumpster, traffic light, signs) and the prison cell block: models supplied by the project owner; author and licence to be added to [assets/CREDITS.md](assets/CREDITS.md)
 - [three.js](https://threejs.org/) and [fflate](https://github.com/101arrowz/fflate), MIT

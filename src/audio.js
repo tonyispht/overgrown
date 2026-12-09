@@ -75,15 +75,25 @@ export function makeAudio() {
     },
     /** the sphere bot's noises, fading out with distance */
     robot(kind, distance) {
-      if (distance > 34) return;
-      const k = (1 - distance / 34) / (1 + distance * 0.18);
+      const alarm = kind === 'alarm', range = alarm ? 90 : 34;
+      if (distance > range) return;
+      const k = alarm ? 0.4 + 0.6 * (1 - distance / range) : (1 - distance / range) / (1 + distance * 0.18);
       if (kind === 'tick') { burst(2400 + Math.random() * 900, 6, 0.13 * k, 0.05); burst(300, 2, 0.1 * k, 0.06); }
       else if (kind === 'rumble') burst(130 + Math.random() * 60, 1.5, 0.4 * k, 0.3, 'lowpass');
       else if (kind === 'servo') { tone(180, 520, 0.05 * k, 0.7, 0, 'sawtooth'); tone(420, 260, 0.03 * k, 0.5, 0.65, 'square'); }
       else if (kind === 'beep') { const f = 1100 + Math.random() * 900; tone(f, f, 0.05 * k, 0.09); tone(f * 1.5, f * 1.5, 0.04 * k, 0.12, 0.13); }
       else if (kind === 'thud') { tone(95, 38, 0.5 * k, 0.4); burst(600, 0.8, 0.25 * k, 0.25); }
-      else if (kind === 'wake') { tone(90, 720, 0.1 * k, 1.1, 0, 'triangle'); tone(1440, 1440, 0.05 * k, 0.2, 1.1); }
+      else if (alarm) {
+        // a rising two-note siren and a heavy pulse: long enough to turn and run
+        for (let i = 0; i < 4; i++) { tone(520, 900, 0.07 * k, 0.34, i * 0.66, 'square'); tone(900, 520, 0.07 * k, 0.3, i * 0.66 + 0.34, 'square'); }
+        tone(70, 44, 0.45 * k, 2.6, 0, 'sine');
+        for (let i = 0; i < 5; i++) burst(1800, 4, 0.1 * k, 0.05, 'bandpass', i * 0.5);
+      } else if (kind === 'wake') { tone(90, 720, 0.1 * k, 1.1, 0, 'triangle'); tone(1440, 1440, 0.05 * k, 0.2, 1.1); }
     },
+    /** the cell door slamming and locking */
+    jail() { tone(150, 55, 0.5, 0.7); burst(800, 2, 0.35, 0.35); burst(2400, 6, 0.25, 0.12, 'bandpass', 0.4); tone(300, 200, 0.12, 0.2, 0.55, 'square'); },
+    /** drifting off */
+    sleep() { tone(330, 110, 0.07, 3.2, 0, 'triangle'); tone(220, 82, 0.05, 3.6, 0.4, 'sine'); },
     drip(distance) {
       const f = 900 + Math.random() * 900;
       tone(f, f * 1.7, 0.05 / (1 + distance * 0.35), 0.09);

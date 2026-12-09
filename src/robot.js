@@ -1,5 +1,5 @@
-// The sphere bot: wakes when the power reaches it, then rolls, walks and runs about the district,
-// stopping to look around.
+// The sphere bot: a dormant ball until a security camera sees you or you touch it. Then it glows, sounds its alarm and rolls
+// after you; if it reaches you, you are locked in the prison. Lose it (or stay out of sight) and it folds up and sleeps again.
 // Model: "Sphere Bot" by 3DHaupt, CC BY-NC-SA 4.0 (non-commercial). https://sketchfab.com/3d-models/sphere-bot-6c3a32958c2d43cdbf12a7109616bdbe
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -131,7 +131,7 @@ export function surroundings(renderer) {
   return map;
 }
 
-export function makeRobot(scene, renderer, dot, { sound, stamp, ripple }) {
+export function makeRobot(scene, renderer, dot, { sound, stamp, ripple, caught }) {
   const group = new THREE.Group();   // where it stands and which way it faces (+Z is forward)
   const spin = new THREE.Group();    // turns about the middle of the ball when rolling
   const body = new THREE.Group();
@@ -222,14 +222,14 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple }) {
     return player.y < 2 && d < 2.2 && (px * dx + pz * dz) / (d || 1) > 0.35;
   };
   /** Steers along the path. Returns false once it has arrived or someone is standing in front. */
-  function follow(way, speed, rate) {
+  function follow(way, speed, rate, through = false) {
     while (way.i < way.path.length && Math.hypot(way.path[way.i].x - pos.x, way.path[way.i].z - pos.z) < 0.4) way.i++;
     const goal = way.path[way.i];
     if (!goal) return false;
     const off = wrap(Math.atan2(goal.x - pos.x, goal.z - pos.z) - yaw);
     yaw += THREE.MathUtils.clamp(off, -rate * dt, rate * dt);
     const dx = Math.sin(yaw), dz = Math.cos(yaw);
-    if (inTheWay(dx, dz)) return false;
+    if (!through && inTheWay(dx, dz)) return false;
     const k = speed * Math.max(0, Math.cos(off)) ** 3 * dt;
     // turning wide must not carry it through a wall
     if (!map.free(pos.x + dx * k, pos.z + dz * k) && map.free(pos.x, pos.z)) { yaw += THREE.MathUtils.clamp(off, -rate * dt, rate * dt); return true; }
@@ -333,29 +333,96 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple }) {
     return best;
   }
 
-  function* live() {
-    // dormant until the current reaches it
-    while (U.power.value < Math.hypot(pos.x - U.origin.value.x, pos.z - U.origin.value.y) + 24) yield;
-    eyeWanted = 1;
-    sound('wake', pos);
-    yield* wait(1.2);
-    yield* search(true);
+  // ---- guard duty: dormant -> alarm -> chase -> search -> dormant
+  const TOUCH = 1.35, CATCH = 1.15, CHASE = 4.4, ALARM = 2.8, HUNT = 15;
+  let watched = false, armed = false, rest = 0;
+
+  /** the nearest open ground to a spot (the player may be inside a building or beside a car) */
+  function snap(x, z) {
+    if (map.free(x, z)) return { x, z };
+    let best = null, bd = 1e9;
+    for (let r = 1; r <= 9 && !best; r++) for (let a = 0; a < 16; a++) {
+      const px = x + Math.cos(a * 0.3927) * r, pz = z + Math.sin(a * 0.3927) * r;
+      if (!map.free(px, pz)) continue;
+      const d = Math.hypot(px - pos.x, pz - pos.z);
+      if (d < bd) { bd = d; best = { x: px, z: pz }; }
+    }
+    return best;
+  }
+
+  function* dormant() {
+    eyeWanted = 0; mood = ''; angle = 0;
+    cut(ROLL, 0, 0.3);
     for (;;) {
-      const target = choose();
-      const path = target && map.path(pos, target);
-      if (!path) { yield* wait(0.3); continue; }
-      const far = lengthOf(path), pick = rng();
-      if (far > 11 && pick < 0.55) yield* roll(path);
-      else if (far > 9 && pick < 0.72) yield* stride('run', trim(path, 18));
-      else yield* stride('walk', trim(path, 3 + rng() * 5));
-      const key = `${Math.round(pos.x / 12)}:${Math.round(pos.z / 12)}`;
-      visited.set(key, (visited.get(key) || 0) + 1);
-      yield* wait(0.4 + rng());
-      const next = rng();
-      if (next < 0.5) { yield* turn(yaw + (rng() - 0.5) * 3, 1.8); yield* search(rng() < 0.35); }
-      else if (next < 0.68) yield* sweep();
-      else if (next < 0.76) yield* jump();
-      yield* wait(0.3 + rng() * 0.8);
+      if (armed) rest = Math.max(0, rest - dt);
+      const touching = Math.hypot(player.x - pos.x, player.z - pos.z) < TOUCH && Math.abs(player.y - pos.y) < 1.6;
+      if (armed && rest <= 0 && (watched || touching)) return;
+      yield;
+    }
+  }
+  /** the eye lights up and the alarm sounds, while it is still a ball: time to run */
+  function* wake() {
+    eyeWanted = 1;
+    mood = 'alert';
+    sound('alarm', pos);
+    for (let s = 0; s < ALARM; s += dt) { angle = Math.sin(s * 38) * 0.035 * Math.min(1, s * 3); yield; }
+    angle = 0;
+    mood = '';
+  }
+  function* chase() {
+    let hunt = HUNT, replan = 0, way = null, speed = 0, stuck = 0;
+    mood = 'roll';
+    cut(ROLL, 0);
+    for (;;) {
+      hunt -= dt;
+      if (watched) hunt = Math.max(hunt, 8);
+      const d = Math.hypot(player.x - pos.x, player.z - pos.z);
+      if (d < CATCH && Math.abs(player.y - pos.y) < 2.2) return 'caught';
+      if (hunt <= 0 || d > 75) return 'lost';
+      replan -= dt;
+      if (replan <= 0) {
+        replan = 0.5;
+        const goal = snap(player.x, player.z), path = goal && map.path(pos, goal);
+        way = path && path.length > 1 ? { path, i: 1 } : null;
+      }
+      speed = Math.min(speed + 2.4 * dt, CHASE);
+      const x = pos.x, z = pos.z;
+      if (way) follow(way, speed, 6, true);
+      else if (d < 5) { // inside a doorway or in the grass beside the road: go straight at it
+        const off = wrap(Math.atan2(player.x - pos.x, player.z - pos.z) - yaw);
+        yaw += THREE.MathUtils.clamp(off, -6 * dt, 6 * dt);
+        const k = speed * 0.8 * dt, nx = pos.x + Math.sin(yaw) * k, nz = pos.z + Math.cos(yaw) * k;
+        if (map.free(nx, nz)) { pos.x = nx; pos.z = nz; moving = k / dt; }
+      }
+      const moved = Math.hypot(pos.x - x, pos.z - z);
+      angle += moved / R;
+      stuck = moved < dt * 0.15 ? stuck + dt : 0;
+      if (stuck > 1.2) hunt -= dt * 2; // boxed in: it gives up sooner
+      yield;
+    }
+  }
+  /** rocks back upright, so it always stops with the same side up */
+  function* settle() {
+    const rest0 = Math.round(angle / (2 * Math.PI)) * 2 * Math.PI, from = angle - rest0;
+    for (let s = 0; s < 1.2; s += dt) { angle = rest0 + from * Math.cos(s * 6) * Math.exp(-s * 3.5) * (1 - s / 1.2); yield; }
+    angle = 0;
+    mood = '';
+  }
+  function* live() {
+    for (;;) {
+      yield* dormant();
+      yield* wake();
+      const result = yield* chase();
+      if (result === 'caught') {
+        sound('thud', pos);
+        caught?.();
+        rest = 20;
+        mood = '';
+        continue;
+      }
+      yield* settle();
+      yield* search(false); // it opens up and scans, then folds away again
+      rest = 5;
     }
   }
 
@@ -367,6 +434,9 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple }) {
     light,
     get ready() { return Boolean(mixer); },
     get doing() { return mood; },
+    /** main loop: is a security camera looking at you, and may the bot react at all (not during the story) */
+    watch(seen, live = true) { watched = seen; armed = live; },
+    get dormant() { return !life || eye < 0.05; },
     reset(world) {
       map = makeMap(world.lots, world.cells);
       let start = { x: PITCH / 2 + 1.5, z: 3 };
@@ -375,6 +445,7 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple }) {
       yaw = 0.25; angle = 0; eye = eyeWanted = 0; mood = '';
       visited.clear();
       life = null;
+      rest = 25; // a long grace after the city appears
       if (mixer) cut(ROLL, 0, 0);
     },
     /** for tests: run one behaviour now */
@@ -416,8 +487,8 @@ export function makeRobot(scene, renderer, dot, { sound, stamp, ripple }) {
       body.userData.high = eyeAt.y;
 
       eye = THREE.MathUtils.damp(eye, eyeWanted, 3, dt);
-      const open = mood === 'search' ? 1 : mood && mood !== 'roll' ? 0.7 : 0.3;
-      const pulse = mood === 'search' ? 0.8 + 0.35 * Math.sin(t * 5) : 1;
+      const open = mood === 'search' || mood === 'alert' ? 1 : mood && mood !== 'roll' ? 0.7 : 0.3;
+      const pulse = mood === 'search' ? 0.8 + 0.35 * Math.sin(t * 5) : mood === 'alert' ? 0.75 + 0.5 * Math.sin(t * 16) : mood === 'roll' ? 1.15 : 1;
       for (const m of materials) {
         m.envMapIntensity = brightness;
         if (m.name === 'Material_002') m.emissiveIntensity = 0.1 + eye * 5 * pulse;

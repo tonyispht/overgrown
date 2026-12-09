@@ -1,10 +1,10 @@
 // Live security feeds. Each security camera's real view of the city is drawn into a small render target, one feed at a
 // time, and the command centre's monitors show those pictures with a night-vision look. The fourth feed is the
-// not-yet-built secure room (src/secureRoom.js).
+// prison (src/prison.js).
 import * as THREE from 'three';
 
 const W = 384, H = 216;
-export const FEED_NAMES = ['CAM 01 · NORTH CORNER', 'CAM 02 · CROSSING', 'CAM 03 · SOUTH CORNER', 'CAM 04 · RESTRICTED'];
+export const FEED_NAMES = ['CAM 01 · NORTH CORNER', 'CAM 02 · CROSSING', 'CAM 03 · SOUTH CORNER', 'CAM 04 · CELL BLOCK'];
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 
@@ -64,7 +64,7 @@ function labelTexture(name) {
 }
 
 export class Feeds {
-  /** secure: { scene, camera, update(t) } for the room that has not been made yet. */
+  /** secure: { scene, camera, update(t) }, the prison. */
   constructor(secure) {
     this.secure = secure;
     this.targets = FEED_NAMES.map(() => new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter }));
